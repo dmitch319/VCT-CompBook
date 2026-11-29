@@ -1,0 +1,84 @@
+# Scheduled data pipeline: vlrggapi -> Postgres.
+#
+# Each run starts the pinned vlrggapi from docker-compose.yml inside the job, migrates
+# the database, then runs one vct-pipeline command against it.
+#
+#   discover  daily: lists upcoming/ongoing events and the latest completed ones; new
+#             tier-1 VCT events start tracked, so nobody has to `track` them by hand
+#
+# Needs the repository secret DATABASE_URL (the hosted Postgres, libpq URL).
+# Run it by hand from the Actions tab (workflow_dispatch) to test or catch up.
+
+name: pipeline
+
+on:
+  schedule:
+    - cron: "00 8 * * *" # discover, 08:00 UTC daily (Midnight in PST)
+  workflow_dispatch:
+    inputs:
+      command:
+        description: vct-pipeline command
+        type: choice
+        options: [discover]
+        default: discover
+
+# Runs write to the same database; never overlap, and never cancel one mid-run
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      VLRGGAPI_URL: http://localhost:3001
+      # Scheduled runs have no inputs
+      COMMAND: ${{ inputs.command || 'discover' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install the pipeline
+        run: pip install ./backend
+
+      - name: Start vlrggapi
+        # Only the vlrggapi service is started; compose still interpolates the whole
+        # file, so the db service's required variables get placeholders
+        env:
+          POSTGRES_USER: unused
+          POSTGRES_PASSWORD: unused
+          POSTGRES_DB: unused
+        run: docker compose up -d --wait vlrggapi
+
+      - name: Check settings
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set"
+            exit 1
+          fi
+          vct-pipeline ping
+
+      - name: Migrate
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Run ${{ env.COMMAND }}
+        run: |
+          case "$COMMAND" in
+            discover) vct-pipeline -v discover ;;
+            *) echo "::error::unknown command $COMMAND"; exit 1 ;;
+          esac
+
+      - name: Status
+        if: always()
+        run: vct-pipeline status || true
