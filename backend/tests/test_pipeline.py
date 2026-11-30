@@ -639,3 +639,40 @@ def test_backfill_and_incremental_record_their_mode(db: Connection) -> None:
     assert [m["mode"] for m in modes] == ["backfill", "incremental"]
     with client_for(db, api) as client, pytest.raises(ValueError):
         sync(db, client, event_ids=[fx.EVENT_ID], incremental=True)
+
+
+def test_due_only_when_a_tracked_match_may_have_just_finished(db: Connection) -> None:
+    from vct.pipeline.schedule import sync_due
+
+    api = FakeVlrggapi()
+    run_full_sync(db, api)  # 1001 parsed; 1002 listed upcoming with no time
+    assert sync_due(db).due  # 1002 has no time and event 2001 is ongoing
+
+    def stub(played_at: str | None, event_id: int = fx.EVENT_ID) -> None:
+        db.execute("DELETE FROM matches WHERE id = 1002")
+        db.execute(
+            "INSERT INTO matches (id, event_id, status, played_at)"
+            " VALUES (1002, %s, 'Upcoming', now() + %s::interval)",
+            (event_id, played_at),
+        )
+
+    stub("2 hours")  # not started yet
+    assert not sync_due(db).due
+    stub("-2 hours")  # started two hours ago
+    due = sync_due(db)
+    assert due.due and "match 1002" in due.reason
+    stub("-30 hours")  # too old for a check; the nightly sync retries it
+    assert not sync_due(db).due
+
+    stub("-2 hours", event_id=2002)  # untracked event
+    assert not sync_due(db).due
+
+    stub("-2 hours")
+    db.execute("INSERT INTO match_exclusions VALUES (1002, 'test')")
+    assert not sync_due(db).due
+    db.execute("DELETE FROM match_exclusions")
+
+    # A finished event's TBD leftovers don't keep checks busy
+    stub(None)
+    db.execute("UPDATE events SET status = 'completed' WHERE id = %s", (fx.EVENT_ID,))
+    assert not sync_due(db).due
