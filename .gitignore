@@ -28,6 +28,8 @@ frontend/dist/
 *.dump
 *.sql.gz
 data/
+# ...except the saved vlrggapi responses the tests replay
+!backend/tests/data/
 
 # Notebooks
 .ipynb_checkpoints/

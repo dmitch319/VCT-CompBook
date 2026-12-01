@@ -1,0 +1,107 @@
+# Scheduled data pipeline: vlrggapi -> Postgres.
+#
+# Each run migrates the database, starts the pinned vlrggapi from docker-compose.yml
+# inside the job when there is work to do, then runs vct-pipeline against it.
+#
+#   nightly   08:00 UTC (midnight Pacific): `discover`, so new tier-1 VCT events start
+#             tracked without a manual `track`, then `sync --incremental`
+#   check     every 3 hours: `vct-pipeline due` asks the database whether a tracked
+#             match has started since the last sync (a match day); if so,
+#             `sync --incremental`, otherwise the run stops before starting vlrggapi
+#
+# Needs the repository secret DATABASE_URL (the hosted Postgres, libpq URL).
+# Run it by hand from the Actions tab (workflow_dispatch) to test or catch up:
+# nightly / check as above, or just sync / discover.
+
+name: pipeline
+
+on:
+  schedule:
+    # The mode is picked by matching these strings below; keep them in sync
+    - cron: "0 8 * * *" # nightly
+    - cron: "0 */3 * * *" # check
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: what to run
+        type: choice
+        options: [nightly, check, sync, discover]
+        default: nightly
+
+# Runs write to the same database; never overlap, and never cancel one mid-run
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      VLRGGAPI_URL: http://localhost:3001
+      MODE: ${{ inputs.mode || (github.event.schedule == '0 8 * * *' && 'nightly') || 'check' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install the pipeline
+        run: pip install ./backend
+
+      - name: Check settings
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set"
+            exit 1
+          fi
+          echo "mode: $MODE"
+
+      - name: Migrate
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Decide
+        id: decide
+        run: |
+          if [ "$MODE" = check ]; then
+            vct-pipeline due >> "$GITHUB_OUTPUT"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start vlrggapi
+        if: steps.decide.outputs.due == 'true'
+        # Only the vlrggapi service is started; compose still interpolates the whole
+        # file, so the db service's required variables get placeholders
+        env:
+          POSTGRES_USER: unused
+          POSTGRES_PASSWORD: unused
+          POSTGRES_DB: unused
+        run: |
+          docker compose up -d --wait vlrggapi
+          vct-pipeline ping
+
+      - name: Run ${{ env.MODE }}
+        if: steps.decide.outputs.due == 'true'
+        run: |
+          case "$MODE" in
+            nightly)
+              vct-pipeline -v discover
+              vct-pipeline -v sync --incremental
+              ;;
+            check | sync) vct-pipeline -v sync --incremental ;;
+            discover) vct-pipeline -v discover ;;
+            *) echo "::error::unknown mode $MODE"; exit 1 ;;
+          esac
+
+      - name: Status
+        if: always() && steps.decide.outputs.due == 'true'
+        run: vct-pipeline status || true

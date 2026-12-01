@@ -4,8 +4,11 @@
   vct-pipeline seed                     load seed/ (agents, player overrides, exclusions)
   vct-pipeline discover [--pages N]     find VCT events, mark tier-1 ones tracked
   vct-pipeline track EVENT_ID [--off]   track (or untrack) an event by hand
-  vct-pipeline sync [--event ID] [--limit N]
+  vct-pipeline sync [--event ID | --incremental] [--limit N]
                                         fetch new completed matches for tracked events
+                                        (--incremental: only events still in play)
+  vct-pipeline due                      should a scheduled check sync now? prints due=true
+                                        or due=false (for $GITHUB_OUTPUT), reason on stderr
   vct-pipeline reparse                  rebuild tables from raw_responses (no fetching)
   vct-pipeline status [--json] [--incomplete N]
                                         coverage, backlog and duplicate checks
@@ -24,14 +27,16 @@ from vct.pipeline.client import VlrClient
 from vct.pipeline.discover import discover, set_tracked
 from vct.pipeline.reparse import reparse
 from vct.pipeline.runs import Run
+from vct.pipeline.schedule import sync_due
 from vct.pipeline.seed import load_seed
 from vct.pipeline.status import collect_status, incomplete_comps
 from vct.pipeline.sync import sync
 
 
 def _report(run: Run) -> int:
+    label = f"{run.command} {run.mode}" if run.mode else run.command
     print(
-        f"run {run.id} ({run.command}): {run.events_checked} events, "
+        f"run {run.id} ({label}): {run.events_checked} events, "
         f"{run.matches_fetched} matches parsed, {run.matches_failed} failed, "
         f"{len(run.warnings)} with warnings"
     )
@@ -70,8 +75,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("event_id", type=int)
     p.add_argument("--off", action="store_true", help="stop tracking")
     p = sub.add_parser("sync", help="fetch new completed matches for tracked events")
-    p.add_argument("--event", type=int, action="append", help="only this event (repeatable)")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--event", type=int, action="append", help="only this event (repeatable)")
+    which.add_argument(
+        "--incremental",
+        action="store_true",
+        help="refresh event lists, then only ongoing (or just-finished) tracked events",
+    )
     p.add_argument("--limit", type=int, help="fetch at most N match details")
+    sub.add_parser("due", help="should a scheduled check sync now (database only)")
     sub.add_parser("reparse", help="rebuild normalized tables from raw_responses")
     p = sub.add_parser("status", help="coverage, backlog and duplicate checks")
     p.add_argument("--json", action="store_true", help="print as JSON")
@@ -105,6 +117,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "reparse":
             return _report(reparse(conn))
+        if args.command == "due":
+            due = sync_due(conn)
+            print(f"due={'true' if due.due else 'false'}")
+            print(due.reason, file=sys.stderr)
+            return 0
         if args.command == "status":
             return _status(conn, as_json=args.json, incomplete=args.incomplete)
 
@@ -116,7 +133,14 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "discover":
                 return _report(discover(conn, client, completed_pages=args.pages))
             if args.command == "sync":
-                return _report(sync(conn, client, event_ids=args.event, limit=args.limit))
+                run = sync(
+                    conn,
+                    client,
+                    event_ids=args.event,
+                    limit=args.limit,
+                    incremental=args.incremental,
+                )
+                return _report(run)
     return 2
 
 

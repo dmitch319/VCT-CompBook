@@ -1,6 +1,6 @@
 """Synthetic vlrggapi responses, shaped like the real ones at the vlrggapi commit pinned in
-docker-compose.yml. Swap in real saved responses (tests/data/*.json) once the self-hosted
-vlrggapi is running; these keep the parser honest about the shape until then.
+docker-compose.yml. Small and hand-editable, for edge cases; real saved responses live in
+tests/data and are exercised by test_saved_responses.py.
 
 The story: event 2001 (tier 1) has a completed match 1001, Team Alpha (ALP) beats
 Team Bravo (BRV) 2-0 on Ascent 13-9 and Lotus 13-11; Sunset was the unplayed decider.
