@@ -28,7 +28,7 @@ from vct.db import Connection, connect
 DATA_DIR = Path(__file__).resolve().parent
 
 
-def latest(conn: Connection, endpoint: str, params: dict[str, str]) -> dict[str, Any]:
+def find_latest(conn: Connection, endpoint: str, params: dict[str, str]) -> dict[str, Any] | None:
     row = conn.execute(
         """
         SELECT endpoint, params, body FROM raw_responses
@@ -37,9 +37,14 @@ def latest(conn: Connection, endpoint: str, params: dict[str, str]) -> dict[str,
         """,
         (endpoint, json.dumps(params)),
     ).fetchone()
+    return None if row is None else dict(row)
+
+
+def latest(conn: Connection, endpoint: str, params: dict[str, str]) -> dict[str, Any]:
+    row = find_latest(conn, endpoint, params)
     if row is None:
         raise SystemExit(f"no stored response for {endpoint} {params}")
-    return dict(row)
+    return row
 
 
 def collect(conn: Connection, event_id: int, match_ids: list[int]) -> list[dict[str, Any]]:
@@ -65,7 +70,8 @@ def collect(conn: Connection, event_id: int, match_ids: list[int]) -> list[dict[
         raise SystemExit(f"not in event {event_id}'s match list: {sorted(missing)}")
     out.append(listing)
 
-    out.append(latest(conn, "/v2/event/{event_id}", {"event_id": str(event_id), "include": "teams"}))
+    roster_params = {"event_id": str(event_id), "include": "teams"}
+    out.append(latest(conn, "/v2/event/{event_id}", roster_params))
     out += [latest(conn, "/v2/match/details", {"match_id": m}) for m in sorted(wanted)]
 
     teams = conn.execute(
@@ -73,10 +79,9 @@ def collect(conn: Connection, event_id: int, match_ids: list[int]) -> list[dict[
         (match_ids,),
     ).fetchall()
     for team in sorted(t["id"] for t in teams if t["id"] is not None):
-        try:
-            out.append(latest(conn, "/v2/team/{team_id}/roster", {"team_id": str(team)}))
-        except SystemExit:
-            pass  # never needed: every player resolved from the event roster
+        roster = find_latest(conn, "/v2/team/{team_id}/roster", {"team_id": str(team)})
+        if roster is not None:  # None: never needed, every player was on the event roster
+            out.append(roster)
     return out
 
 
