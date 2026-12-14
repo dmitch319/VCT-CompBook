@@ -676,3 +676,27 @@ def test_due_only_when_a_tracked_match_may_have_just_finished(db: Connection) ->
     stub(None)
     db.execute("UPDATE events SET status = 'completed' WHERE id = %s", (fx.EVENT_ID,))
     assert not sync_due(db).due
+
+
+def test_due_catches_up_when_the_nightly_is_overdue(db: Connection) -> None:
+    from vct.pipeline.schedule import sync_due
+
+    # Never synced: catch up
+    due = sync_due(db)
+    assert (due.due, due.catch_up) == (True, True) and "since ever" in due.reason
+
+    api = FakeVlrggapi()
+    run_full_sync(db, api)
+    db.execute("DELETE FROM matches WHERE id = 1002")  # no match-day reason to sync
+    assert not sync_due(db).due
+
+    # The last successful sync was 26 hours ago: overdue
+    db.execute("UPDATE sync_runs SET started_at = now() - interval '26 hours'")
+    due = sync_due(db)
+    assert (due.due, due.catch_up) == (True, True) and "nightly overdue" in due.reason
+
+    # A failed sync since then doesn't count; a partial one does
+    db.execute("INSERT INTO sync_runs (command, status) VALUES ('sync', 'failed')")
+    assert sync_due(db).catch_up
+    db.execute("INSERT INTO sync_runs (command, status) VALUES ('sync', 'partial')")
+    assert not sync_due(db).due

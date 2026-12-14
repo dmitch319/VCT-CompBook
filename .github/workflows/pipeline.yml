@@ -3,11 +3,15 @@
 # Each run migrates the database, starts the pinned vlrggapi from docker-compose.yml
 # inside the job when there is work to do, then runs vct-pipeline against it.
 #
-#   nightly   08:00 UTC (midnight Pacific): `discover`, so new tier-1 VCT events start
-#             tracked without a manual `track`, then `sync --incremental`
-#   check     every 3 hours: `vct-pipeline due` asks the database whether a tracked
-#             match has started since the last sync (a match day); if so,
-#             `sync --incremental`, otherwise the run stops before starting vlrggapi
+#   nightly   08:23 UTC (just after midnight Pacific): `discover`, so new tier-1 VCT
+#             events start tracked without a manual `track`, then `sync --incremental`
+#   check     every 3 hours at :41: `vct-pipeline due` asks the database whether a
+#             tracked match has started since the last sync (a match day); if so,
+#             `sync --incremental`. If the nightly is overdue, the nightly work instead.
+#             Otherwise the run stops before starting vlrggapi.
+#
+# GitHub's schedules are best-effort: runs can start hours late or be dropped, most of
+# all at the top of the hour. Hence the odd minutes, and the check's catch-up.
 #
 # Needs the repository secret DATABASE_URL (the hosted Postgres, libpq URL).
 # Run it by hand from the Actions tab (workflow_dispatch) to test or catch up:
@@ -18,8 +22,8 @@ name: pipeline
 on:
   schedule:
     # The mode is picked by matching these strings below; keep them in sync
-    - cron: "0 8 * * *" # nightly
-    - cron: "0 */3 * * *" # check
+    - cron: "23 8 * * *" # nightly
+    - cron: "41 */3 * * *" # check
   workflow_dispatch:
     inputs:
       mode:
@@ -43,7 +47,7 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       VLRGGAPI_URL: http://localhost:3001
-      MODE: ${{ inputs.mode || (github.event.schedule == '0 8 * * *' && 'nightly') || 'check' }}
+      MODE: ${{ inputs.mode || (github.event.schedule == '23 8 * * *' && 'nightly') || 'check' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -74,7 +78,7 @@ jobs:
           if [ "$MODE" = check ]; then
             vct-pipeline due >> "$GITHUB_OUTPUT"
           else
-            echo "due=true" >> "$GITHUB_OUTPUT"
+            printf 'due=true\ncatch_up=false\n' >> "$GITHUB_OUTPUT"
           fi
 
       - name: Start vlrggapi
@@ -91,7 +95,11 @@ jobs:
 
       - name: Run ${{ env.MODE }}
         if: steps.decide.outputs.due == 'true'
+        env:
+          CATCH_UP: ${{ steps.decide.outputs.catch_up }}
         run: |
+          # A check that found the nightly overdue does the nightly's work
+          if [ "$MODE" = check ] && [ "$CATCH_UP" = true ]; then MODE=nightly; fi
           case "$MODE" in
             nightly)
               vct-pipeline -v discover

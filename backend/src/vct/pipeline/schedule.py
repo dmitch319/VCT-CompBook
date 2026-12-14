@@ -6,6 +6,10 @@ check syncs when a tracked event has a match that may have just finished: one wh
 listed start time has passed within LOOKBACK and that isn't parsed or excluded yet.
 Match times come from the event's match list, which the nightly sync refreshes, so an
 event's first match day is picked up from its first nightly sync on.
+
+GitHub's scheduled runs are best-effort: they can start many hours late or not at all.
+So a check also catches up on the nightly work (discover, then sync) when no sync has
+finished successfully within OVERDUE, whichever scheduled run gets there first.
 """
 
 from dataclasses import dataclass
@@ -15,15 +19,31 @@ from vct.db import Connection
 
 # Long enough for a Bo5 that started just after the previous check, plus delays
 LOOKBACK = timedelta(hours=24)
+# A day plus slack, so an on-time nightly is never repeated by the check before it
+OVERDUE = timedelta(hours=25)
 
 
 @dataclass(frozen=True)
 class Due:
     due: bool
     reason: str
+    catch_up: bool = False  # do the nightly work (discover too), not just a sync
 
 
-def sync_due(conn: Connection, lookback: timedelta = LOOKBACK) -> Due:
+def sync_due(conn: Connection, lookback: timedelta = LOOKBACK, overdue: timedelta = OVERDUE) -> Due:
+    last = conn.execute(
+        """
+        SELECT max(started_at) AS at,
+               coalesce(max(started_at) < now() - %s, true) AS overdue
+        FROM sync_runs
+        WHERE command = 'sync' AND status IN ('success', 'partial')
+        """,
+        (overdue,),
+    ).fetchone()
+    if last is not None and last["overdue"]:
+        since = last["at"].isoformat() if last["at"] else "ever"
+        return Due(True, f"nightly overdue: no successful sync since {since}", catch_up=True)
+
     row = conn.execute(
         """
         SELECT m.id, m.event_id, m.played_at, m.status

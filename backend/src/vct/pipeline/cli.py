@@ -7,8 +7,8 @@
   vct-pipeline sync [--event ID | --incremental] [--limit N]
                                         fetch new completed matches for tracked events
                                         (--incremental: only events still in play)
-  vct-pipeline due                      should a scheduled check sync now? prints due=true
-                                        or due=false (for $GITHUB_OUTPUT), reason on stderr
+  vct-pipeline due                      should a scheduled check sync now? prints due= and
+                                        catch_up= (for $GITHUB_OUTPUT), reason on stderr
   vct-pipeline reparse                  rebuild tables from raw_responses (no fetching)
   vct-pipeline status [--json] [--incomplete N]
                                         coverage, backlog and duplicate checks
@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "due":
             due = sync_due(conn)
             print(f"due={'true' if due.due else 'false'}")
+            print(f"catch_up={'true' if due.catch_up else 'false'}")
             print(due.reason, file=sys.stderr)
             return 0
         if args.command == "status":
