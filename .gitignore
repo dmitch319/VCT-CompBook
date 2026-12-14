@@ -19,6 +19,7 @@ build/
 # Node / frontend
 node_modules/
 frontend/dist/
+.vercel/
 *.local
 
 # Data

@@ -3,6 +3,7 @@ name = "vct"
 version = "0.1.0"
 description = "VCT-CompBook backend: data pipeline (vlrggapi -> Postgres) and the web API."
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = [
     "alembic>=1.14",
     "fastapi>=0.115",

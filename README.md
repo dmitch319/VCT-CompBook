@@ -1,0 +1,203 @@
+# VCT CompBook
+
+Pro Valorant (VCT) matches, team compositions and player stats, collected from vlr.gg and
+served as a fast, filterable site. The goal is an organized place to learn from the pros:
+which comps and archetypes win on each map, with a sample size next to every win rate.
+
+**Live site:** <!-- TODO: replace with the Vercel URL after the first deploy --> https://vct-compbook.vercel.app
+· **API docs:** <!-- TODO: replace with the Render URL --> https://vct-compbook-api.onrender.com/docs
+
+> The API runs on Render's free tier, which sleeps after 15 idle minutes. The first page
+> load after a quiet spell can take up to a minute while it wakes up.
+
+## Screenshots
+
+| Matches | Match: all maps |
+| --- | --- |
+| ![Match list, newest first, with series and map scores](docs/screenshots/matches.jpg) | ![Match page with the score, veto and each map's comps](docs/screenshots/match-all-maps.jpg) |
+
+**Match: one map**: rounds and each player's stats on that map.
+
+![One map selected: round-by-round results and stat tables](docs/screenshots/match-one-map.jpg)
+
+## Features
+
+- **Matches**: every tracked VCT match, newest first, filterable by event.
+- **Match page**: score, map veto, and a toggle between all maps and each single map.
+  Each map shows both teams' comps, their archetype (e.g. `1D-2I-1C-1S`) and their
+  attack/defense round split. Each player's rating, ACS, K/D/A, KAST, ADR, HS% and
+  first kills/deaths, and round-by-round results for a single map.
+- **Shareable views**: every filter lives in the URL (`/?event=2766&page=2`,
+  `/matches/754737?map=2`), so any view can be bookmarked or sent.
+- **Fresh data**: a scheduled pipeline adds new completed matches automatically, and the
+  header says when the data was last updated.
+- Works on phones.
+
+Comp and archetype analysis and player rankings are next; see
+[the design document](docs/Design%20Document.docx).
+
+## Architecture
+
+The system is two halves that meet only at the database. A scheduled pipeline collects
+data; the web app serves it. A page view never calls vlr.gg, so the site stays fast and
+keeps working when vlr.gg is slow or down.
+
+```mermaid
+flowchart LR
+    vlr["vlr.gg"] --> vlrggapi["vlrggapi<br/>(self-hosted, Docker)"]
+
+    subgraph actions["GitHub Actions, on a schedule"]
+        pipeline["vct-pipeline<br/>discover · sync · validate"]
+    end
+
+    vlrggapi --> pipeline
+    pipeline -->|"raw responses +<br/>normalized tables"| db[("PostgreSQL")]
+    db --> api["FastAPI<br/>(Render)"]
+    api -->|JSON| web["React + Vite<br/>(Vercel)"]
+    web --> user(("Browser"))
+```
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| [vlrggapi](https://github.com/axsddlr/vlrggapi) | Docker, inside the pipeline job | Turns vlr.gg's event and match pages into JSON |
+| Pipeline (`backend/src/vct/pipeline`) | GitHub Actions ([pipeline.yml](.github/workflows/pipeline.yml)) | Finds tracked events, fetches new completed matches, stores every response as received, parses them into tables, checks each map |
+| Database | Hosted PostgreSQL | Raw layer (every response), normalized layer (events, matches, maps, players, rounds, vetoes) and analysis views |
+| API (`backend/src/vct/api`) | Render ([render.yaml](render.yaml)) | Read-only FastAPI, one router per page |
+| Frontend (`frontend/`) | Vercel ([vercel.json](frontend/vercel.json)) | React + TypeScript + TanStack Query, filters in the URL |
+
+Because every vlrggapi response is stored as received, all tables can be rebuilt with
+`vct-pipeline reparse` without fetching anything again.
+
+### API
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /matches?event=&limit=&offset=` | Matches, newest first, with map scores and a total for paging |
+| `GET /matches/{id}?map=1-5` | Score, veto, every map's comps, player stats (one map or all), rounds |
+| `GET /events` | Events that have matches, for the event filter |
+| `GET /meta/last-sync` | When the last successful sync finished |
+
+Interactive docs are at `/docs` on any running API.
+
+## Running it locally
+
+You need Docker, Python 3.12+ and Node 22+.
+
+**1. Database and vlrggapi**
+
+```sh
+cp .env.example .env          # then set POSTGRES_PASSWORD and DATABASE_URL to match
+docker compose up -d          # Postgres on :5432, vlrggapi on :3001
+```
+
+**2. Backend: schema and some data**
+
+```sh
+cd backend
+python -m venv .venv
+source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e . --group dev  # --group needs pip 25.1+
+
+alembic upgrade head          # create the schema
+vct-pipeline seed             # agent roles, player overrides, match exclusions
+vct-pipeline discover         # find VCT events, track the tier-1 ones
+vct-pipeline sync --limit 20  # fetch 20 completed matches (drop --limit for all)
+vct-pipeline status           # coverage and health checks
+```
+
+**3. API**
+
+```sh
+uvicorn vct.api.app:create_app --factory --reload   # http://localhost:8000/docs
+```
+
+**4. Frontend** (in another terminal)
+
+```sh
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173, proxies /api to :8000
+```
+
+### Tests and checks
+
+Both run in CI ([ci.yml](.github/workflows/ci.yml)) on every pull request.
+
+```sh
+# backend/: lint, format, types, tests. The tests drop and recreate the schema of
+# TEST_DATABASE_URL, so point it at a throwaway database.
+docker compose exec db createdb -U vct vct_test
+ruff check src tests migrations && ruff format --check src tests migrations && mypy src
+TEST_DATABASE_URL=postgresql://vct:<password>@localhost:5432/vct_test pytest
+
+# frontend/
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+Tests never reach vlr.gg: they replay mock responses and real ones saved in
+`backend/tests/data`.
+
+## Deploying
+
+The pipeline already runs from GitHub Actions against the hosted database (repository
+secret `DATABASE_URL`) and runs the migrations. The API and frontend deploy from `main`.
+
+**1. API on Render**
+
+1. Render dashboard → **New → Blueprint** → choose this repository. Render reads
+   [render.yaml](render.yaml) and proposes the `vct-compbook-api` web service.
+2. Fill in the variables it asks for:
+   - `DATABASE_URL`: the hosted Postgres URL (the same value as the GitHub secret).
+   - `CORS_ORIGINS`: the frontend's URL. Use a placeholder for now and fill it in after
+     step 2.
+   - `CORS_ORIGIN_REGEX` (optional): Vercel preview URLs, e.g.
+     `https://vct-compbook-[a-z0-9-]+\.vercel\.app`.
+3. After the first deploy, open `https://<service>.onrender.com/docs` to check it.
+
+Render deploys each push to `main` once its CI checks pass.
+
+**2. Frontend on Vercel**
+
+1. Vercel → **Add New → Project** → import this repository.
+2. Set **Root Directory** to `frontend`. Vercel reads [frontend/vercel.json](frontend/vercel.json)
+   for the build and the single-page-app routing.
+3. Add the environment variable `VITE_API_URL` = the Render URL (e.g.
+   `https://vct-compbook-api.onrender.com`). The build fails without it, on purpose.
+4. Deploy, then copy the site's URL back into `CORS_ORIGINS` on Render.
+
+**3.** Put both URLs at the top of this README.
+
+## Repository layout
+
+```
+backend/
+  src/vct/pipeline/   vlrggapi -> Postgres: discover, sync, parse, validate, reparse
+  src/vct/api/        FastAPI app, one router per page
+  migrations/         Alembic migrations (raw SQL)
+  tests/              pytest; saved real responses in tests/data
+frontend/             React + TypeScript + Vite app
+seed/                 hand-maintained CSVs: agent roles, player overrides, exclusions
+docs/                 design document, backlog, screenshots
+.github/workflows/    ci.yml (checks), pipeline.yml (scheduled sync)
+render.yaml           Render Blueprint for the API
+docker-compose.yml    local Postgres + vlrggapi
+```
+
+## Data & credits
+
+- **Match data** comes from [vlr.gg](https://www.vlr.gg), the community Valorant esports
+  site. All credit for the underlying results and statistics goes to vlr.gg and its
+  contributors. The pipeline requests only completed matches it hasn't stored yet, each
+  once, throttled to stay well within rate limits.
+- **[vlrggapi](https://github.com/axsddlr/vlrggapi)** by axsddlr (MIT license) turns
+  vlr.gg's pages into JSON. This project runs it self-hosted from a pinned commit.
+- This project is not affiliated with vlr.gg or vlrggapi.
+
+VCT CompBook isn't endorsed by Riot Games and doesn't reflect the views or opinions of
+Riot Games or anyone officially involved in producing or managing Riot Games properties.
+Riot Games, VALORANT, and all associated properties are trademarks or registered
+trademarks of Riot Games, Inc.
+
+## License
+
+[MIT](LICENSE)

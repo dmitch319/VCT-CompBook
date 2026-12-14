@@ -237,3 +237,35 @@ def test_events_lists_only_events_with_visible_matches(api: TestClient, synced: 
         "INSERT INTO match_exclusions VALUES (%s, 'test'), (%s, 'test')", (fx.MATCH_ID, GRAND_FINAL)
     )
     assert get(api, "/events") == []
+
+
+# ------------------------------------------------------------------------ deployment
+
+
+def test_responses_are_cacheable_and_compressed(api: TestClient, synced: Connection) -> None:
+    r = api.get(f"/matches/{fx.MATCH_ID}", headers={"Accept-Encoding": "gzip"})
+    assert r.headers["cache-control"] == "public, max-age=60, stale-while-revalidate=300"
+    assert r.headers["content-encoding"] == "gzip"
+
+    # Errors and the health check aren't cached
+    assert "cache-control" not in api.get("/matches/999999").headers
+    assert "cache-control" not in api.get("/health").headers
+
+
+def test_cors_allows_the_frontend_and_its_previews(db: Connection) -> None:
+    settings = Settings(
+        database_url=TEST_DATABASE_URL,
+        vlrggapi_url="unused",
+        cors_origins=("https://vct-compbook.vercel.app",),
+        cors_origin_regex=r"https://vct-compbook-[a-z0-9-]+\.vercel\.app",
+    )
+    with TestClient(create_app(settings)) as client:
+
+        def allowed(origin: str) -> str | None:
+            r = client.get("/meta/last-sync", headers={"Origin": origin})
+            return r.headers.get("access-control-allow-origin")
+
+        assert allowed("https://vct-compbook.vercel.app") == "https://vct-compbook.vercel.app"
+        preview = "https://vct-compbook-git-matches-dmitch.vercel.app"
+        assert allowed(preview) == preview
+        assert allowed("https://evil.example.com") is None

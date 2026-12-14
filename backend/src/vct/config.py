@@ -22,6 +22,8 @@ class Settings:
     vlrggapi_url: str
     # Origins the browser may call the API from (the frontend), e.g. http://localhost:5173
     cors_origins: tuple[str, ...] = ()
+    # Also allowed: origins matching this regex, e.g. the frontend's preview deployments
+    cors_origin_regex: str | None = None
 
     @property
     def sqlalchemy_url(self) -> str:
@@ -47,4 +49,5 @@ def get_settings() -> Settings:
             for o in os.environ.get("CORS_ORIGINS", "").split(",")
             if o.strip()
         ),
+        cors_origin_regex=os.environ.get("CORS_ORIGIN_REGEX", "").strip() or None,
     )
