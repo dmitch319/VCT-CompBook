@@ -14,7 +14,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
 import vct
-from vct.api.routers import matches, meta
+from vct.api.routers import events, matches, meta
 from vct.config import Settings, get_settings
 
 
@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_methods=["GET"],
             allow_headers=["*"],
         )
+    app.include_router(events.router)
     app.include_router(matches.router)
     app.include_router(meta.router)
 

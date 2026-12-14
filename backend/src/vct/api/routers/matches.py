@@ -26,7 +26,7 @@ from vct.api.schemas import (
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
-_VISIBLE = """
+VISIBLE = """
     e.tracked
     AND m.parsed_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM match_exclusions x WHERE x.match_id = m.id)
@@ -79,7 +79,7 @@ def list_matches(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> MatchList:
     params = {"event": event, "limit": limit, "offset": offset}
-    where = _VISIBLE + " AND (%(event)s::integer IS NULL OR m.event_id = %(event)s)"
+    where = VISIBLE + " AND (%(event)s::integer IS NULL OR m.event_id = %(event)s)"
 
     count = conn.execute(
         f"SELECT count(*) AS n FROM matches m JOIN events e ON e.id = m.event_id WHERE {where}",
@@ -170,7 +170,7 @@ def get_match(
         Query(ge=1, le=5, description="Map number in the series; omit for all maps"),
     ] = None,
 ) -> MatchDetail:
-    row = conn.execute(f"SELECT {_HEADER} WHERE m.id = %s AND {_VISIBLE}", (match_id,)).fetchone()
+    row = conn.execute(f"SELECT {_HEADER} WHERE m.id = %s AND {VISIBLE}", (match_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Match {match_id} not found")
     team_order = [t for t in (row["team1_id"], row["team2_id"]) if t is not None]

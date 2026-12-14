@@ -220,3 +220,20 @@ def test_last_sync_skips_failed_and_running_runs(api: TestClient, synced: Connec
         "incremental",
         1,
     )
+
+
+# ----------------------------------------------------------------------------- /events
+
+
+def test_events_lists_only_events_with_visible_matches(api: TestClient, synced: Connection) -> None:
+    events = get(api, "/events")
+    # 2002 is listed by vlr.gg but untracked, so it has no matches here
+    assert [(e["id"], e["name"], e["matches"]) for e in events] == [
+        (fx.EVENT_ID, "Champions Tour 2026: Masters Santiago", 2)
+    ]
+    assert events[0]["last_played_at"] == "2026-03-12T18:00:00Z"
+
+    synced.execute(
+        "INSERT INTO match_exclusions VALUES (%s, 'test'), (%s, 'test')", (fx.MATCH_ID, GRAND_FINAL)
+    )
+    assert get(api, "/events") == []

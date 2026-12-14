@@ -1,6 +1,6 @@
 """Response models. They are the API's contract with the frontend and appear in /docs."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -9,6 +9,15 @@ from pydantic import BaseModel, Field
 class EventRef(BaseModel):
     id: int
     name: str
+
+
+class EventSummary(EventRef):
+    region: str | None
+    status: str | None = Field(description="upcoming / ongoing / completed")
+    start_date: date | None
+    end_date: date | None
+    matches: int = Field(description="Matches the site has for the event")
+    last_played_at: datetime | None
 
 
 class MatchTeam(BaseModel):
