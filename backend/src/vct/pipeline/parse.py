@@ -354,6 +354,35 @@ class TeamRef:
         return bool(label) and label in (self.name.casefold(), self.tag.casefold())
 
 
+def resolve_veto_labels(
+    steps: list[VetoStep], teams: list[TeamRef], picked_by: Mapping[str, int | None]
+) -> dict[str, int]:
+    """Which team each veto label means: casefolded label -> team ID.
+
+    vlr.gg writes the veto with short names ('100T', 'VIT') and vlrggapi's match detail
+    gives no tags, so most labels don't match a team's name. In order:
+      1. the label is the team's name or tag
+      2. the label picked a map, and the map's picked_by (a full name) says whose pick
+      3. one label is left and one team: it's that team's
+    Labels that can't be settled are left out (their steps keep no team).
+    `picked_by` maps casefolded map name -> team ID of the team that picked it.
+    """
+    labels: dict[str, int] = {}
+    for s in steps:
+        if s.team and (team := next((t.id for t in teams if t.matches(s.team)), None)):
+            labels[s.team.casefold()] = team
+    for s in steps:
+        if s.team and s.action == "pick" and s.team.casefold() not in labels:
+            team = picked_by.get(s.map_name.casefold())
+            if team is not None:
+                labels[s.team.casefold()] = team
+    unresolved = {s.team.casefold() for s in steps if s.team} - labels.keys()
+    free = [t.id for t in teams if t.id not in labels.values()]
+    if len(unresolved) == 1 and len(free) == 1:
+        labels[unresolved.pop()] = free[0]
+    return labels
+
+
 @dataclass
 class MatchParseResult:
     match_id: int
@@ -419,16 +448,36 @@ def parse_match_detail(
     t1, t2 = teams
     canonical_agent = agent_canonicalizer(conn)
 
+    veto_text = (seg.get("map_vetos") or "").strip() or None
+    veto = parse_veto_text(veto_text)
+    veto_labels = resolve_veto_labels(
+        veto,
+        teams,
+        {
+            (mp.get("map_name") or "").strip().casefold(): picker
+            for mp in seg.get("maps") or []
+            if (picker := next((t.id for t in teams if t.matches(mp.get("picked_by") or "")), None))
+        },
+    )
+
+    # vlrggapi gives no tags, so a team's tag is the short name its veto steps use
+    for t in teams:
+        if not t.tag:
+            short = [s.team for s in veto if s.team and veto_labels.get(s.team.casefold()) == t.id]
+            if short:
+                t.tag = short[0]
+                conn.execute("UPDATE teams SET tag = %s WHERE id = %s", (t.tag, t.id))
+
     def team_for(label: str | None) -> int | None:
         if not label:
             return None
-        return next((t.id for t in teams if t.matches(label)), None)
+        team = next((t.id for t in teams if t.matches(label)), None)
+        return team if team is not None else veto_labels.get(label.strip().casefold())
 
     score1, score2 = to_int(teams_in[0].get("score")), to_int(teams_in[1].get("score"))
     winner = (
         t1.id if teams_in[0].get("is_winner") else t2.id if teams_in[1].get("is_winner") else None
     )
-    veto_text = (seg.get("map_vetos") or "").strip() or None
     patch = find_patch(seg.get("date"), veto_text)
 
     # The detail header names its time zone, so it beats the list's time. A header
@@ -607,7 +656,6 @@ def parse_match_detail(
     )
 
     conn.execute("DELETE FROM veto_steps WHERE match_id = %s", (match_id,))
-    veto = parse_veto_text(veto_text)
     if veto:
         with conn.cursor() as cur:
             cur.executemany(
