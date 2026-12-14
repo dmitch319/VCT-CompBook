@@ -29,9 +29,10 @@ services:
       # The hosted Postgres, libpq URL (same value as the repository secret)
       - key: DATABASE_URL
         sync: false
-      # The frontend's URL, e.g. https://vct-compbook.vercel.app (comma-separate several)
+      # The frontend's URL, e.g. https://vct-comp-book.vercel.app (comma-separate several)
       - key: CORS_ORIGINS
         sync: false
-      # Optional: Vercel preview deployments, e.g. https://vct-compbook-[a-z0-9-]+\.vercel\.app
+      # The Vercel site and its preview deployments (matched against the whole origin):
+      #   https://vct-comp-book(-[a-z0-9-]+)?\.vercel\.app
       - key: CORS_ORIGIN_REGEX
         sync: false

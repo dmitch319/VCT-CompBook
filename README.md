@@ -150,8 +150,9 @@ secret `DATABASE_URL`) and runs the migrations. The API and frontend deploy from
    - `DATABASE_URL`: the hosted Postgres URL (the same value as the GitHub secret).
    - `CORS_ORIGINS`: the frontend's URL. Use a placeholder for now and fill it in after
      step 2.
-   - `CORS_ORIGIN_REGEX` (optional): Vercel preview URLs, e.g.
-     `https://vct-compbook-[a-z0-9-]+\.vercel\.app`.
+   - `CORS_ORIGIN_REGEX`: `https://vct-comp-book(-[a-z0-9-]+)?\.vercel\.app`. This matches the Vercel site
+     and its preview deployments (`vct-comp-book-<hash>-<team>.vercel.app`). It must match
+     the whole origin, so look-alike domains don't get through.
 3. After the first deploy, open `https://<service>.onrender.com/docs` to check it.
 
 Render deploys each push to `main` once its CI checks pass.

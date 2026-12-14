@@ -253,19 +253,25 @@ def test_responses_are_cacheable_and_compressed(api: TestClient, synced: Connect
 
 
 def test_cors_allows_the_frontend_and_its_previews(db: Connection) -> None:
+    # The pattern set as CORS_ORIGIN_REGEX on Render
     settings = Settings(
         database_url=TEST_DATABASE_URL,
         vlrggapi_url="unused",
-        cors_origins=("https://vct-compbook.vercel.app",),
-        cors_origin_regex=r"https://vct-compbook-[a-z0-9-]+\.vercel\.app",
+        cors_origin_regex=r"https://vct-comp-book(-[a-z0-9-]+)?\.vercel\.app",
     )
     with TestClient(create_app(settings)) as client:
 
-        def allowed(origin: str) -> str | None:
+        def allowed(origin: str) -> bool:
             r = client.get("/meta/last-sync", headers={"Origin": origin})
-            return r.headers.get("access-control-allow-origin")
+            return r.headers.get("access-control-allow-origin") == origin
 
-        assert allowed("https://vct-compbook.vercel.app") == "https://vct-compbook.vercel.app"
-        preview = "https://vct-compbook-git-matches-dmitch.vercel.app"
-        assert allowed(preview) == preview
-        assert allowed("https://evil.example.com") is None
+        assert allowed("https://vct-comp-book.vercel.app")  # production
+        assert allowed("https://vct-comp-book-git-matches-dmitch319.vercel.app")  # branch
+        assert allowed("https://vct-comp-book-a1b2c3d4e-dmitch319.vercel.app")  # deployment
+        for origin in (
+            "https://vct-comp-book.vercel.app.evil.com",  # must match the whole origin
+            "https://evil-vct-comp-book.vercel.app",
+            "http://vct-comp-book.vercel.app",
+            "https://vct-compbook.vercel.app",
+        ):
+            assert not allowed(origin), origin
