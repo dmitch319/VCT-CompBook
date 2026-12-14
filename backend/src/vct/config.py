@@ -20,6 +20,8 @@ class ConfigError(RuntimeError):
 class Settings:
     database_url: str
     vlrggapi_url: str
+    # Origins the browser may call the API from (the frontend), e.g. http://localhost:5173
+    cors_origins: tuple[str, ...] = ()
 
     @property
     def sqlalchemy_url(self) -> str:
@@ -40,4 +42,9 @@ def get_settings() -> Settings:
     return Settings(
         database_url=database_url,
         vlrggapi_url=os.environ.get("VLRGGAPI_URL", "http://localhost:3001").rstrip("/"),
+        cors_origins=tuple(
+            o.strip().rstrip("/")
+            for o in os.environ.get("CORS_ORIGINS", "").split(",")
+            if o.strip()
+        ),
     )

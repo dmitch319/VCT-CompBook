@@ -1,14 +1,16 @@
 [project]
 name = "vct"
 version = "0.1.0"
-description = "VCT-CompBook backend: data pipeline (vlrggapi -> Postgres) and, later, the web API."
+description = "VCT-CompBook backend: data pipeline (vlrggapi -> Postgres) and the web API."
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
+    "fastapi>=0.115",
     "httpx>=0.28",
-    "psycopg[binary]>=3.2",
+    "psycopg[binary,pool]>=3.2",
     "python-dotenv>=1.0",
     "sqlalchemy>=2.0",   # only used by Alembic to run the raw-SQL migrations
+    "uvicorn[standard]>=0.32",
 ]
 
 [project.scripts]
