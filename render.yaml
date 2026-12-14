@@ -1,0 +1,37 @@
+# Render Blueprint for the API (https://render.com/docs/blueprint-spec).
+#
+# Render dashboard -> New -> Blueprint -> pick this repository. Render asks for the
+# variables marked `sync: false` when it creates the service; see README "Deploying".
+#
+# The API only reads. The database is the hosted Postgres the pipeline workflow writes
+# to (repository secret DATABASE_URL), and that workflow runs the migrations, so a
+# deploy that needs a new migration should land after the pipeline has run it.
+
+services:
+  - type: web
+    name: vct-compbook-api
+    runtime: python
+    plan: free # sleeps after 15 idle minutes; the first request then takes up to a minute
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install .
+    # Render terminates TLS at its proxy; FORWARDED_ALLOW_IPS below makes uvicorn trust
+    # its X-Forwarded-* headers
+    startCommand: uvicorn vct.api.app:create_app --factory --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    # Deploy a push to the branch only once its CI checks pass
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # The hosted Postgres, libpq URL (same value as the repository secret)
+      - key: DATABASE_URL
+        sync: false
+      # The frontend's URL, e.g. https://vct-compbook.vercel.app (comma-separate several)
+      - key: CORS_ORIGINS
+        sync: false
+      # Optional: Vercel preview deployments, e.g. https://vct-compbook-[a-z0-9-]+\.vercel\.app
+      - key: CORS_ORIGIN_REGEX
+        sync: false
