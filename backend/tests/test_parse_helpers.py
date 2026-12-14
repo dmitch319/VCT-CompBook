@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from vct.pipeline.parse import (
+    TeamRef,
     VetoStep,
     best_of_from_score,
     find_patch,
@@ -13,6 +14,7 @@ from vct.pipeline.parse import (
     parse_duration,
     parse_utc_timestamp,
     parse_veto_text,
+    resolve_veto_labels,
     to_decimal,
     to_int,
 )
@@ -122,3 +124,33 @@ def test_listed_played_at_rejects_vlrggapis_bad_timestamps() -> None:
     assert listed_played_at(bad) is None
     assert listed_played_at({"date": "Today", "unix_timestamp": "2026-11-22 21:15:00"}) is None
     assert listed_played_at({"date": "Tue, March 10, 2026", "unix_timestamp": ""}) is None
+
+
+LOUD, VIT = TeamRef(6961, "LOUD", ""), TeamRef(2059, "Team Vitality", "")
+
+
+@pytest.mark.parametrize(
+    ("veto", "picked_by", "expected"),
+    [
+        # VIT is no team's name or tag: its picks' maps say whose they are
+        (
+            "LOUD ban Ascent; LOUD ban Split; LOUD pick Summit; VIT pick Lotus; Abyss remains",
+            {"summit": 6961, "lotus": 2059},
+            {"loud": 6961, "vit": 2059},
+        ),
+        # No map to go on, but VIT is the only label left and Vitality the only team
+        ("LOUD ban Ascent; VIT ban Split; Abyss remains", {}, {"loud": 6961, "vit": 2059}),
+        # Neither label is a name: only the pick settles anything
+        (
+            "LOU ban Ascent; VIT pick Lotus; Abyss remains",
+            {"lotus": 2059},
+            {"lou": 6961, "vit": 2059},
+        ),
+        # Nothing to go on: left unresolved rather than guessed
+        ("LOU ban Ascent; VIT ban Split; Abyss remains", {}, {}),
+    ],
+)
+def test_resolve_veto_labels(
+    veto: str, picked_by: dict[str, int], expected: dict[str, int]
+) -> None:
+    assert resolve_veto_labels(parse_veto_text(veto), [LOUD, VIT], picked_by) == expected

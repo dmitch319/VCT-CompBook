@@ -117,6 +117,27 @@ def test_real_matches_parse_cleanly(db: Connection, api: SavedVlrggapi) -> None:
     players = db.execute("SELECT count(DISTINCT player_id) AS n FROM map_players").fetchone()
     assert players == {"n": 30}
 
+    # vlrggapi gives no team tags; they come from the short names in each veto, which
+    # resolve to teams even where they aren't the team's name
+    tags = db.execute("SELECT id, tag FROM teams WHERE id IN (120, 14, 8877, 13581, 6961, 2059)")
+    assert {t["id"]: t["tag"] for t in tags.fetchall()} == {
+        120: "100T", 14: "T1", 8877: "KC", 13581: "XLG", 6961: "LOUD", 2059: "VIT",
+    }  # fmt: skip
+    unresolved = db.execute(
+        "SELECT match_id, step_order FROM veto_steps WHERE action <> 'decider' AND team_id IS NULL"
+    ).fetchall()
+    assert unresolved == []
+    vit = db.execute(
+        "SELECT step_order, team_id, action, map_name FROM veto_steps"
+        " WHERE match_id = 754737 ORDER BY step_order"
+    ).fetchall()
+    assert [tuple(v.values()) for v in vit][3:] == [
+        (4, 2059, "pick", "Lotus"),
+        (5, 6961, "pick", "Sunset"),
+        (6, 2059, "pick", "Haven"),
+        (7, None, "decider", "Abyss"),
+    ]
+
     # 753459's teams weren't on the event roster: their roster histories were fetched
     assert api.calls["/v2/team/8877/roster"] == 1
     assert api.calls["/v2/team/13581/roster"] == 1
