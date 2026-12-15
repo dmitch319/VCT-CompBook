@@ -57,6 +57,12 @@ export function diff(a: number | null, b: number | null): string {
   return d > 0 ? `+${d}` : String(d);
 }
 
+/** Read a comma-separated list of positive integers, skipping anything invalid or repeated. */
+export function positiveInts(value: string | null): number[] {
+  const ints = (value ?? "").split(",").map(positiveInt);
+  return [...new Set(ints.filter((n) => n != null))];
+}
+
 /** Read a positive integer from the query string, or null if absent or invalid. */
 export function positiveInt(value: string | null): number | null {
   if (value == null || !/^\d+$/.test(value)) return null;

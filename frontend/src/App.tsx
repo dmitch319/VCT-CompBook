@@ -1,6 +1,7 @@
-import { Link, Route, Routes } from "react-router-dom";
+import { Link, NavLink, Route, Routes } from "react-router-dom";
 
 import { LastSyncLabel } from "./components/LastSyncLabel";
+import AnalysisPage from "./pages/AnalysisPage";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
 
@@ -13,7 +14,10 @@ export default function App() {
           VCT CompBook
         </Link>
         <nav>
-          <Link to="/">Matches</Link>
+          <NavLink to="/" end>
+            Matches
+          </NavLink>
+          <NavLink to="/analysis">Analysis</NavLink>
         </nav>
         <LastSyncLabel />
       </header>
@@ -21,6 +25,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<MatchesPage />} />
           <Route path="/matches/:id" element={<MatchPage />} />
+          <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 
 from vct.db import Connection, connect
 
@@ -49,3 +50,25 @@ def db(alembic_config: Config) -> Iterator[Connection]:
     with connect(TEST_DATABASE_URL, autocommit=True) as conn:
         load_seed(conn)
         yield conn
+
+
+@pytest.fixture
+def api(db: Connection) -> Iterator[TestClient]:
+    from vct.api.app import create_app
+    from vct.config import Settings
+
+    settings = Settings(database_url=TEST_DATABASE_URL, vlrggapi_url="unused")
+    with TestClient(create_app(settings)) as client:
+        yield client
+
+
+@pytest.fixture
+def synced(db: Connection) -> Connection:
+    """Event 2001 with two parsed matches: 1001 (Mar 10) and the grand final (Mar 12)."""
+    import fixtures as fx
+    from test_pipeline import FakeVlrggapi, add_grand_final, run_full_sync
+
+    vlr = FakeVlrggapi()
+    add_grand_final(vlr, fx.GRAND_FINAL)
+    run_full_sync(db, vlr)
+    return db

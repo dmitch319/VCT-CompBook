@@ -126,6 +126,99 @@ export interface LastSync {
   matches_fetched: number | null;
 }
 
+/** Wins out of a sample, with its 95% confidence interval. Rates are null if total is 0. */
+export interface Rate {
+  wins: number;
+  total: number;
+  pct: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+}
+
+export interface CompRecord {
+  maps: Rate;
+  vs_others: Rate;
+  attack: Rate;
+  defense: Rate;
+}
+
+export interface CompRow extends CompRecord {
+  map_name: string;
+  agents: string[];
+  archetype: string;
+  teams: number;
+}
+
+export interface CompList {
+  team_maps: number;
+  min_maps: number;
+  hidden: number;
+  items: CompRow[];
+}
+
+export type Role = "Duelist" | "Initiator" | "Controller" | "Sentinel";
+
+export interface ArchetypeRow extends CompRecord {
+  archetype: string;
+  teams: number;
+}
+
+export interface RoleCountRow extends CompRecord {
+  role: Role;
+  count: number;
+  teams: number;
+}
+
+export interface ArchetypeList {
+  team_maps: number;
+  role_counts: RoleCountRow[];
+  archetypes: ArchetypeRow[];
+}
+
+export interface TeamRow extends CompRecord {
+  team_id: number;
+  name: string;
+  tag: string | null;
+}
+
+export interface TeamList {
+  items: TeamRow[];
+}
+
+export interface AgentRow {
+  agent: string;
+  role: Role | null;
+  picks: number;
+  pick_rate: number;
+  maps: Rate;
+  vs_others: Rate;
+  cells: number[];
+}
+
+export interface AgentList {
+  team_maps: number;
+  breakdown: "map" | "patch";
+  columns: { key: string; team_maps: number }[];
+  items: AgentRow[];
+}
+
+export interface SideRow {
+  map_name: string;
+  maps: number;
+  attack: Rate;
+}
+
+export interface SideList {
+  overall: SideRow | null;
+  items: SideRow[];
+}
+
+export interface AnalysisOptions {
+  maps: { name: string; maps: number }[];
+  patches: { patch: string; maps: number }[];
+  maps_without_patch: number;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -150,9 +243,14 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
-function query(params: Record<string, string | number | null | undefined>): string {
+type QueryValue = string | number | number[] | null | undefined;
+
+/** Missing values are left out; a list repeats its parameter. */
+function query(params: Record<string, QueryValue>): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v != null) q.set(k, String(v));
+  for (const [k, v] of Object.entries(params)) {
+    if (v != null) for (const item of [v].flat()) q.append(k, String(item));
+  }
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -193,5 +291,45 @@ export function useLastSync() {
     queryKey: ["last-sync"],
     queryFn: ({ signal }) => getJson<LastSync>("/meta/last-sync", signal),
     refetchInterval: 10 * 60_000,
+  });
+}
+
+/** What every analysis view filters by; null, or no events, means all. */
+export interface AnalysisFilters {
+  map: string | null;
+  event: number[];
+  patch: string | null;
+}
+
+/** What a team list is for: one comp, one archetype, or a role count. */
+export type CompGroup = { comp: string } | { archetype: string } | { role: Role; count: number };
+
+function useAnalysis<T>(path: string, params: Record<string, QueryValue>) {
+  return useQuery({
+    queryKey: ["analysis", path, params],
+    queryFn: ({ signal }) => getJson<T>(`/analysis/${path}${query(params)}`, signal),
+    placeholderData: keepPreviousData, // keep the old rows on screen while a filter changes
+  });
+}
+
+export const useComps = (filters: AnalysisFilters, minMaps: number) =>
+  useAnalysis<CompList>("comps", { ...filters, min_maps: minMaps });
+
+export const useArchetypes = (filters: AnalysisFilters) =>
+  useAnalysis<ArchetypeList>("archetypes", { ...filters });
+
+export const useTeamsOn = (group: CompGroup, filters: AnalysisFilters) =>
+  useAnalysis<TeamList>("teams", { ...group, ...filters });
+
+export const useAgents = (filters: AnalysisFilters, breakdown: "map" | "patch") =>
+  useAnalysis<AgentList>("agents", { ...filters, breakdown });
+
+export const useSides = (filters: AnalysisFilters) => useAnalysis<SideList>("sides", { ...filters });
+
+export function useAnalysisOptions() {
+  return useQuery({
+    queryKey: ["analysis-options"],
+    queryFn: ({ signal }) => getJson<AnalysisOptions>("/analysis/options", signal),
+    staleTime: 10 * 60_000,
   });
 }

@@ -4,8 +4,8 @@ Pro Valorant (VCT) matches, team compositions and player stats, collected from v
 served as a fast, filterable site. The goal is an organized place to learn from the pros:
 which comps and archetypes win on each map, with a sample size next to every win rate.
 
-**Live site:** <!-- TODO: replace with the Vercel URL after the first deploy --> https://vct-compbook.vercel.app
-· **API docs:** <!-- TODO: replace with the Render URL --> https://vct-compbook-api.onrender.com/docs
+**Live site:** <!-- TODO: replace with the Vercel URL after the first deploy --> https://vct-comp-book.vercel.app
+· **API docs:** <!-- TODO: replace with the Render URL --> https://vct-comp-book-api.onrender.com/docs
 
 > The API runs on Render's free tier, which sleeps after 15 idle minutes. The first page
 > load after a quiet spell can take up to a minute while it wakes up.
@@ -27,13 +27,19 @@ which comps and archetypes win on each map, with a sample size next to every win
   Each map shows both teams' comps, their archetype (e.g. `1D-2I-1C-1S`) and their
   attack/defense round split. Each player's rating, ACS, K/D/A, KAST, ADR, HS% and
   first kills/deaths, and round-by-round results for a single map.
+- **Analysis**: what wins and what fails, filtered by map, patch and one or more events, and
+  sorted best or worst first. Every win rate has its sample size and 95% range.
+  - *Comps*: win rate of each comp on each map. Open one to see each team's record with it.
+  - *Archetypes*: single vs double controller, duelist and so on, and exact role splits.
+  - *Agents*: pick rates by map or patch, and win rates.
+  - *Attack vs defense*: which side wins the rounds on each map.
 - **Shareable views**: every filter lives in the URL (`/?event=2766&page=2`,
-  `/matches/754737?map=2`), so any view can be bookmarked or sent.
+  `/analysis?map=Haven&sort=win`), so any view can be bookmarked or sent.
 - **Fresh data**: a scheduled pipeline adds new completed matches automatically, and the
   header says when the data was last updated.
 - Works on phones.
 
-Comp and archetype analysis and player rankings are next; see
+Player rankings are next; see
 [the design document](docs/Design%20Document.docx).
 
 ## Architecture
@@ -74,8 +80,18 @@ Because every vlrggapi response is stored as received, all tables can be rebuilt
 | --- | --- |
 | `GET /matches?event=&limit=&offset=` | Matches, newest first, with map scores and a total for paging |
 | `GET /matches/{id}?map=1-5` | Score, veto, every map's comps, player stats (one map or all), rounds |
+| `GET /analysis/comps?map=&event=&patch=&min_maps=` | Win rate of each comp on each map (`min_maps` defaults to 10) |
+| `GET /analysis/archetypes?map=&event=&patch=` | Win rate by exact archetype, and by number of duelists, controllers and so on |
+| `GET /analysis/teams?comp=&map=&event=&patch=` | Each team's record on a comp; or give `archetype=`, or `role=` with `count=` |
+| `GET /analysis/agents?map=&event=&patch=&breakdown=map` | Agent pick and win rates, split by `map` or `patch` |
+| `GET /analysis/sides?map=&event=&patch=` | Attack vs defense rounds won on each map |
+| `GET /analysis/options` | Maps and patches, for the filters |
 | `GET /events` | Events that have matches, for the event filter |
 | `GET /meta/last-sync` | When the last successful sync finished |
+
+The analysis endpoints take several events by repeating `event=`. They count one result
+per team per map. When both teams run the same comp (a mirror) that adds a win and a loss,
+so each record also has `vs_others`, which leaves mirrors out.
 
 Interactive docs are at `/docs` on any running API.
 
