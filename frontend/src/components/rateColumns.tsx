@@ -1,8 +1,8 @@
 // The columns every win-rate table shares, so a rate always comes with its range and sample.
 import type { CompRecord, Rate } from "../api";
-import { stat } from "../format";
+import { rangeText, stat } from "../format";
 import type { Column } from "./DataTable";
-import { RangeBar, RateWithSample, SideRate } from "./RateCells";
+import { RateCell } from "./RateCells";
 
 export function winColumns<T extends { maps: Rate }>(): Column<T>[] {
   return [
@@ -19,7 +19,7 @@ export function winColumns<T extends { maps: Rate }>(): Column<T>[] {
       title:
         "Where the true win rate plausibly lies. Sorts by the low end for the best-proven, or the high end for the worst-proven.",
       value: (r, desc) => (desc ? r.maps.ci_low : r.maps.ci_high),
-      render: (r) => <RangeBar rate={r.maps} />,
+      render: (r) => rangeText(r.maps),
     },
     {
       key: "maps",
@@ -44,7 +44,7 @@ export function noMirrorsColumn<T extends { vs_others: Rate }>(title: string): C
     label: "No mirrors",
     title,
     value: (r) => r.vs_others.pct,
-    render: (r) => <RateWithSample rate={r.vs_others} />,
+    render: (r) => <RateCell rate={r.vs_others} unit="maps" />,
   };
 }
 
@@ -55,14 +55,14 @@ export function sideColumns<T extends CompRecord>(): Column<T>[] {
       label: "ATK",
       title: "Attack rounds won, overtime not included",
       value: (r) => r.attack.pct,
-      render: (r) => <SideRate rate={r.attack} />,
+      render: (r) => <RateCell rate={r.attack} unit="rounds" />,
     },
     {
       key: "def",
       label: "DEF",
       title: "Defense rounds won, overtime not included",
       value: (r) => r.defense.pct,
-      render: (r) => <SideRate rate={r.defense} />,
+      render: (r) => <RateCell rate={r.defense} unit="rounds" />,
     },
   ];
 }

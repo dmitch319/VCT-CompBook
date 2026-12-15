@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { type ChartRow, RateChart } from "./RateChart";
 import { formatSort, parseSort, type Sort, sortRows, type SortValue } from "../sort";
 
 export interface Column<T> {
@@ -16,6 +17,7 @@ export interface Column<T> {
 }
 
 const FIRST_ROWS = 50;
+const CHART_ROWS = 15;
 
 /** A table sorted by any column, both ways. The sort lives in the URL under `param`. */
 export function DataTable<T>({
@@ -29,6 +31,7 @@ export function DataTable<T>({
   detail,
   openKey,
   footer,
+  chart,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -42,6 +45,8 @@ export function DataTable<T>({
   detail?: (row: T) => ReactNode;
   openKey?: string | null;
   footer?: ReactNode;
+  /** Draws the top rows as a chart above the table, in the same order */
+  chart?: { row: (row: T) => ChartRow; unit: string; zoom?: boolean };
 }) {
   const [params, setParams] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
@@ -65,6 +70,21 @@ export function DataTable<T>({
 
   return (
     <>
+      {chart && (
+        <>
+          <RateChart
+            rows={sorted.slice(0, CHART_ROWS).map(chart.row)}
+            label={`${label} chart`}
+            unit={chart.unit}
+            zoom={chart.zoom}
+          />
+          <p className="note muted">
+            Dots are the rate, bars its 95% range.
+            {sorted.length > CHART_ROWS &&
+              ` The first ${CHART_ROWS} of ${sorted.length}, in the table’s order.`}
+          </p>
+        </>
+      )}
       <div className="table-scroll">
         <table className="stats data-table" aria-label={label}>
           <thead>

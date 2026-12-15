@@ -1,39 +1,27 @@
 import type { Rate } from "../api";
-import { stat } from "../format";
+import { rangeText, stat } from "../format";
 
-const range = (r: Rate) => `${stat(r.ci_low)}–${stat(r.ci_high, 0, "%")}`;
-
-function describe(r: Rate): string {
-  return r.total ? `${r.wins} of ${r.total} won, 95% range ${range(r)}` : "No maps";
-}
-
-/** The win rate as a dot on its confidence range, on a 0-100% axis with 50% marked. */
-export function RangeBar({ rate: r }: { rate: Rate }) {
-  if (r.pct == null || r.ci_low == null || r.ci_high == null) return <>–</>;
+/** A rate with its 95% range and sample size under it. */
+export function RateCell({
+  rate: r,
+  unit,
+  decimals = 0,
+}: {
+  rate: Rate;
+  /** What the sample counts, e.g. "rounds" */
+  unit: string;
+  decimals?: number;
+}) {
+  if (r.pct == null) return <span title={`No ${unit}`}>–</span>;
   return (
-    <span className="range" title={describe(r)}>
-      <span className="range-plot" aria-hidden="true">
-        <span
-          className="range-ci"
-          style={{ left: `${r.ci_low}%`, width: `${r.ci_high - r.ci_low}%` }}
-        />
-        <span className="range-dot" style={{ left: `${r.pct}%` }} />
-      </span>
-      <span className="range-text">{range(r)}</span>
+    <span
+      className="rate-cell"
+      title={`${r.wins} of ${r.total} ${unit}, 95% range ${rangeText(r, decimals)}`}
+    >
+      <span>{stat(r.pct, 1, "%")}</span>
+      <small>
+        {rangeText(r, decimals)} · n={r.total}
+      </small>
     </span>
   );
-}
-
-/** A rate with its sample size in brackets. */
-export function RateWithSample({ rate: r }: { rate: Rate }) {
-  return (
-    <span title={describe(r)}>
-      {stat(r.pct, 1, "%")} <span className="muted">({r.total})</span>
-    </span>
-  );
-}
-
-/** Rounds won on one side. */
-export function SideRate({ rate: r }: { rate: Rate }) {
-  return <span title={`${r.wins} of ${r.total} rounds won`}>{stat(r.pct, 0, "%")}</span>;
 }

@@ -2,11 +2,13 @@ import type { CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
+  NO_PATCH,
   type AgentRow,
   type AnalysisFilters,
   type ArchetypeRow,
   type CompGroup,
   type CompRow,
+  type Rate,
   type Role,
   type RoleCountRow,
   type SideRow,
@@ -29,9 +31,11 @@ import {
   Result,
 } from "../components/AnalysisControls";
 import { type Column, DataTable } from "../components/DataTable";
+import { MinMapsSlider } from "../components/MinMapsSlider";
+import { RateCell } from "../components/RateCells";
 import { noMirrorsColumn, sideColumns, winColumns } from "../components/rateColumns";
 import { EventPicker } from "../components/EventPicker";
-import { positiveInt, positiveInts, stat } from "../format";
+import { positiveInt, positiveInts, rangeText, stat } from "../format";
 
 const VIEWS = [
   ["comps", "Comps"],
@@ -42,7 +46,6 @@ const VIEWS = [
 type View = (typeof VIEWS)[number][0];
 
 const DEFAULT_MIN_MAPS = 10;
-const MIN_MAPS = [1, 3, 5, 10, 20, 50];
 const ROLES: Role[] = ["Duelist", "Initiator", "Controller", "Sentinel"];
 const BEST_FIRST = { key: "win", desc: true };
 
@@ -64,6 +67,13 @@ export default function AnalysisPage() {
 
   const events = useEvents();
   const options = useAnalysisOptions();
+
+  const noPatch = options.data?.maps_without_patch ?? 0;
+  const patches = options.data?.patches.map((p): [string, string] => [
+    p.patch,
+    `${p.patch} (${p.maps})`,
+  ]);
+  if (noPatch) patches?.push([NO_PATCH, `No patch listed (${noPatch})`]);
 
   function setFilter(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -106,22 +116,20 @@ export default function AnalysisPage() {
           label="Patch"
           all="All patches"
           value={filters.patch}
-          options={options.data?.patches.map((p) => [p.patch, `${p.patch} (${p.maps})`])}
+          options={patches}
           onChange={(v) => setFilter("patch", v)}
         />
         {view !== "sides" && (
-          <FilterSelect
-            label="Min. maps"
+          <MinMapsSlider
             value={minMaps}
-            options={MIN_MAPS.map((n) => [String(n), String(n)])}
-            onChange={(v) => setFilter("min", v === String(DEFAULT_MIN_MAPS) ? "" : v)}
+            onChange={(n) => setFilter("min", n === DEFAULT_MIN_MAPS ? "" : String(n))}
           />
         )}
       </div>
-      {filters.patch && !!options.data?.maps_without_patch && (
+      {filters.patch && filters.patch !== NO_PATCH && noPatch > 0 && (
         <p className="note muted">
-          {options.data.maps_without_patch} maps have no patch listed on vlr.gg, so a patch filter
-          leaves them out.
+          vlr.gg lists no patch for {noPatch} maps, so they aren’t counted here. To see them, choose
+          “No patch listed”.
         </p>
       )}
       <nav className="map-tabs" aria-label="Analysis views">
@@ -219,6 +227,16 @@ function Comps({ filters, minMaps }: ViewProps) {
                 rowKey={compKey}
                 size={(r) => r.maps.total}
                 defaultSort={BEST_FIRST}
+                chart={{
+                  row: (r) => ({
+                    key: compKey(r),
+                    name: r.agents.join(", "),
+                    shortName: r.agents.map((a) => a.slice(0, 3)).join(" "),
+                    context: r.map_name,
+                    rate: r.maps,
+                  }),
+                  unit: "maps",
+                }}
                 openKey={params.get("open")}
                 detail={(r) => (
                   <Teams
@@ -357,6 +375,10 @@ function Archetypes({ filters, minMaps }: ViewProps) {
                     rowKey={countKey}
                     size={(r) => r.maps.total}
                     defaultSort={BEST_FIRST}
+                    chart={{
+                      row: (r) => ({ key: countKey(r), name: countName(r), rate: r.maps }),
+                      unit: "maps",
+                    }}
                     openKey={open}
                     detail={(r) => (
                       <Teams group={{ role: r.role, count: r.count }} filters={filters} />
@@ -384,6 +406,10 @@ function Archetypes({ filters, minMaps }: ViewProps) {
                     rowKey={archetypeName}
                     size={(r) => r.maps.total}
                     defaultSort={BEST_FIRST}
+                    chart={{
+                      row: (r) => ({ key: r.archetype, name: r.archetype, rate: r.maps }),
+                      unit: "maps",
+                    }}
                     openKey={open}
                     detail={(r) => <Teams group={{ archetype: r.archetype }} filters={filters} />}
                   />
@@ -412,8 +438,8 @@ const pickColumn: Column<AgentRow> = {
   key: "pick",
   label: "Pick rate",
   title: "Teams that picked the agent, out of every team on every map",
-  value: (r) => r.pick_rate,
-  render: (r) => <b>{stat(r.pick_rate, 1, "%")}</b>,
+  value: (r) => r.picked.pct,
+  render: (r) => <RateCell rate={r.picked} unit="team picks" />,
 };
 
 const AGENT_WIN_COLUMNS: Column<AgentRow>[] = [
@@ -433,13 +459,17 @@ const AGENT_WIN_COLUMNS: Column<AgentRow>[] = [
   ),
 ];
 
-function PickCell({ pct }: { pct: number }) {
+/** The sample is in the column's heading. */
+function PickCell({ rate: r }: { rate: Rate | undefined }) {
+  if (r?.pct == null) return <>–</>;
   return (
     <span
-      className={pct ? "heat" : "heat muted"}
-      style={{ "--heat": `${pct * 0.45}%` } as CSSProperties}
+      className="heat rate-cell"
+      style={{ "--heat": `${r.pct * 0.45}%` } as CSSProperties}
+      title={`${r.wins} of ${r.total} teams`}
     >
-      {stat(pct, 0, "%")}
+      <span>{stat(r.pct, 0, "%")}</span>
+      <small>{rangeText(r)}</small>
     </span>
   );
 }
@@ -452,7 +482,7 @@ function Agents({ filters, minMaps }: ViewProps) {
   return (
     <Result query={agents}>
       {(data) => {
-        const rows = data.items.filter((r) => r.picks >= minMaps);
+        const rows = data.items.filter((r) => r.picked.wins >= minMaps);
         if (rows.length === 0) {
           return (
             <section className="panel analysis">
@@ -465,12 +495,11 @@ function Agents({ filters, minMaps }: ViewProps) {
             key: c.key,
             label: (
               <>
-                {c.key} <small>{c.team_maps}</small>
+                {c.key === NO_PATCH ? "No patch" : c.key} <small>n={c.team_maps}</small>
               </>
             ),
-            title: `Pick rate on ${c.key}, out of ${c.team_maps}`,
-            value: (r) => r.cells[i] ?? null,
-            render: (r) => <PickCell pct={r.cells[i] ?? 0} />,
+            value: (r) => r.cells[i]?.pct ?? null,
+            render: (r) => <PickCell rate={r.cells[i]} />,
             className: "heat-cell",
           }),
         );
@@ -489,8 +518,8 @@ function Agents({ filters, minMaps }: ViewProps) {
                 />
               </header>
               <p className="note muted">
-                The small number is the sample: one per team per map played. Maps from before an
-                agent’s release still count in its overall pick rate.
+                Under each rate is its 95% range; n is the sample, one per team per map played.
+                Maps from before an agent’s release still count in its overall pick rate.
                 <HiddenNote hidden={data.items.length - rows.length} minMaps={minMaps} />
               </p>
               <DataTable
@@ -498,7 +527,7 @@ function Agents({ filters, minMaps }: ViewProps) {
                 rows={rows}
                 columns={[agentColumn, pickColumn, ...cells]}
                 rowKey={(r) => r.agent}
-                size={(r) => r.picks}
+                size={(r) => r.picked.wins}
                 defaultSort={{ key: "pick", desc: true }}
                 param="psort"
               />
@@ -513,8 +542,12 @@ function Agents({ filters, minMaps }: ViewProps) {
                 rows={rows}
                 columns={AGENT_WIN_COLUMNS}
                 rowKey={(r) => r.agent}
-                size={(r) => r.picks}
+                size={(r) => r.picked.wins}
                 defaultSort={BEST_FIRST}
+                chart={{
+                  row: (r) => ({ key: r.agent, name: r.agent, rate: r.maps }),
+                  unit: "maps",
+                }}
               />
             </section>
           </>
@@ -526,7 +559,17 @@ function Agents({ filters, minMaps }: ViewProps) {
 
 // ------------------------------------------------------------------------------- sides
 
-const defensePct = (r: SideRow) => (r.attack.pct == null ? null : 100 - r.attack.pct);
+/** The rounds attack didn't win. */
+function defenseRate({ attack: a }: SideRow): Rate {
+  const flip = (pct: number | null) => (pct == null ? null : 100 - pct);
+  return {
+    wins: a.total - a.wins,
+    total: a.total,
+    pct: flip(a.pct),
+    ci_low: flip(a.ci_high),
+    ci_high: flip(a.ci_low),
+  };
+}
 
 const SIDE_COLUMNS: Column<SideRow>[] = [
   {
@@ -540,50 +583,26 @@ const SIDE_COLUMNS: Column<SideRow>[] = [
   {
     key: "win",
     label: "Attack",
-    title: "Rounds won by the attacking team",
+    title: "Rounds won by the attacking team, overtime included",
     value: (r) => r.attack.pct,
-    render: (r) => stat(r.attack.pct, 1, "%"),
-  },
-  {
-    key: "uneven",
-    label: (
-      <>
-        <span className="key atk-key" /> Attack <span className="key def-key" /> Defense
-      </>
-    ),
-    title: "Share of rounds won by each side. Sorts by how far from even.",
-    value: (r) => (r.attack.pct == null ? null : Math.abs(r.attack.pct - 50)),
-    render: (r) => (
-      <span
-        className="split"
-        title={`Attack won ${r.attack.wins} of ${r.attack.total} rounds, defense ${r.attack.total - r.attack.wins}`}
-      >
-        <span className="split-atk" style={{ width: `${r.attack.pct ?? 0}%` }} />
-        <span className="split-def" />
-      </span>
-    ),
-    className: "split-cell",
+    render: (r) => <RateCell rate={r.attack} unit="rounds" decimals={1} />,
   },
   {
     key: "def",
     label: "Defense",
-    title: "Rounds won by the defending team",
-    value: defensePct,
-    render: (r) => stat(defensePct(r), 1, "%"),
+    title: "Rounds won by the defending team, overtime included",
+    value: (r) => defenseRate(r).pct,
+    render: (r) => <RateCell rate={defenseRate(r)} unit="rounds" decimals={1} />,
   },
   {
-    key: "range",
-    label: "Attack 95% range",
-    title: "Where the true attack rate plausibly lies",
-    value: (r, desc) => (desc ? r.attack.ci_low : r.attack.ci_high),
-    render: (r) => `${stat(r.attack.ci_low, 1)}–${stat(r.attack.ci_high, 1, "%")}`,
-  },
-  {
-    key: "rounds",
-    label: "Rounds",
-    title: "Sample size, overtime included",
-    value: (r) => r.attack.total,
-    render: (r) => r.attack.total,
+    key: "uneven",
+    label: "From even",
+    title: "How many points the better side is above 50%",
+    value: (r) => (r.attack.pct == null ? null : Math.abs(r.attack.pct - 50)),
+    render: (r) =>
+      r.attack.pct == null
+        ? "–"
+        : `${r.attack.pct >= 50 ? "ATK" : "DEF"} +${Math.abs(r.attack.pct - 50).toFixed(1)}`,
   },
   { key: "maps", label: "Maps", value: (r) => r.maps, render: (r) => r.maps },
 ];
@@ -595,7 +614,7 @@ function Sides({ filters }: { filters: AnalysisFilters }) {
       {({ items, overall }) => (
         <section className="panel analysis">
           <header>
-            <h2>Attack vs defense rounds</h2>
+            <h2>Rounds won by the attacking team</h2>
             <EndsToggle best="Attack-sided first" worst="Defense-sided first" />
           </header>
           {items.length === 0 ? (
@@ -608,6 +627,11 @@ function Sides({ filters }: { filters: AnalysisFilters }) {
               rowKey={(r) => r.map_name}
               size={(r) => r.attack.total}
               defaultSort={BEST_FIRST}
+              chart={{
+                row: (r) => ({ key: r.map_name, name: r.map_name, rate: r.attack }),
+                unit: "rounds",
+                zoom: true,
+              }}
               footer={
                 overall &&
                 items.length > 1 && (

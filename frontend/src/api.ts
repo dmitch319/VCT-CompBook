@@ -188,11 +188,11 @@ export interface TeamList {
 export interface AgentRow {
   agent: string;
   role: Role | null;
-  picks: number;
-  pick_rate: number;
+  /** Team-maps with the agent, out of every team-map */
+  picked: Rate;
   maps: Rate;
   vs_others: Rate;
-  cells: number[];
+  cells: Rate[];
 }
 
 export interface AgentList {
@@ -298,8 +298,11 @@ export function useLastSync() {
 export interface AnalysisFilters {
   map: string | null;
   event: number[];
+  /** NO_PATCH for maps with no patch listed */
   patch: string | null;
 }
+
+export const NO_PATCH = "none";
 
 /** What a team list is for: one comp, one archetype, or a role count. */
 export type CompGroup = { comp: string } | { archetype: string } | { role: Role; count: number };

@@ -5,12 +5,13 @@ The unit is the team-map: one team on one map. Only complete comps count (five a
 whose roles are known), from the same matches the rest of the site shows.
 """
 
+from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from vct.api.deps import Conn
+from vct.api.deps import Cache, Conn
 from vct.api.routers.matches import VISIBLE
 from vct.api.schemas import (
     AgentColumn,
@@ -32,8 +33,12 @@ from vct.api.schemas import (
     TeamRow,
 )
 from vct.api.stats import rate
+from vct.db import Connection
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
+
+# The patch of maps vlr.gg lists no patch for, as a filter value and a column
+NO_PATCH = "none"
 
 
 @dataclass
@@ -42,10 +47,18 @@ class Filters:
     event: Annotated[
         list[int] | None, Query(description="vlr.gg event ID; repeat for several events")
     ] = None
-    patch: Annotated[str | None, Query(description="Game patch, e.g. 12.04")] = None
+    patch: Annotated[
+        str | None,
+        Query(description="Game patch, e.g. 12.04, or 'none' for maps with no patch listed"),
+    ] = None
 
     def params(self, **extra: Any) -> dict[str, Any]:
         return {"map": self.map, "event": self.event, "patch": self.patch, **extra}
+
+    def key(self) -> tuple[Hashable, ...]:
+        """For the cache: the same for filters that select the same maps."""
+        events = None if self.event is None else tuple(sorted(set(self.event)))
+        return (self.map and self.map.lower(), events, self.patch)
 
 
 FilterParams = Annotated[Filters, Depends()]
@@ -55,14 +68,14 @@ _WHERE = f"""
     {VISIBLE}
     AND (%(map)s::text IS NULL OR lower(mp.map_name) = lower(%(map)s))
     AND (%(event)s::integer[] IS NULL OR m.event_id = ANY (%(event)s))
-    AND (%(patch)s::text IS NULL OR mp.patch = %(patch)s)
+    AND (%(patch)s::text IS NULL OR coalesce(mp.patch, '{NO_PATCH}') = %(patch)s)
 """
 
 # One row per team-map in scope, next to the opponent's comp. A side's rounds are the ones
 # this team won on it plus the ones the opponent won on the other.
 _TEAM_MAPS = f"""
 WITH tm AS (
-    SELECT c.map_id, c.team_id, c.map_name, c.patch, c.won,
+    SELECT c.map_id, c.team_id, c.map_name, coalesce(c.patch, '{NO_PATCH}') AS patch, c.won,
            c.comp_key, c.archetype, o.comp_key AS opp_comp_key, o.archetype AS opp_archetype,
            c.rounds_won_attack AS atk_won, c.rounds_won_attack + o.rounds_won_defense AS atk,
            c.rounds_won_defense AS def_won, c.rounds_won_defense + o.rounds_won_attack AS def
@@ -100,13 +113,12 @@ def _record(row: dict[str, Any]) -> dict[str, Rate]:
     }
 
 
-def _count_team_maps(conn: Conn, params: dict[str, Any]) -> int:
-    row = conn.execute(f"{_TEAM_MAPS} SELECT count(*) AS n FROM tm", params).fetchone()
-    return row["n"] if row else 0
-
-
 @router.get("/options", response_model=AnalysisOptions, summary="Maps and patches to filter by")
-def options(conn: Conn) -> AnalysisOptions:
+def options(conn: Conn, cache: Cache) -> AnalysisOptions:
+    return cache.get(conn, "options", lambda: _options(conn))
+
+
+def _options(conn: Connection) -> AnalysisOptions:
     rows = conn.execute(
         f"""
         SELECT mp.map_name, mp.patch, count(*) AS n
@@ -133,16 +145,31 @@ def options(conn: Conn) -> AnalysisOptions:
 
 def _patch_order(patch: str) -> list[int]:
     """Patches are dotted numbers (pipeline.parse.find_patch); 12.04 comes after 9.11."""
+    if patch == NO_PATCH:
+        return []  # before every real patch
     return [int(n) for n in patch.split(".")]
 
 
 @router.get("/comps", response_model=CompList, summary="Win rate of each comp on each map")
 def comps(
     conn: Conn,
+    cache: Cache,
     filters: FilterParams,
     min_maps: Annotated[int, Query(ge=1, description="Hide comps played less than this")] = 10,
 ) -> CompList:
     """A comp is ranked per map, so with no `map` the same five agents can have several rows."""
+    # Cached before min_maps applies, so moving the slider doesn't query again
+    rows = cache.get(conn, ("comps", *filters.key()), lambda: _comp_rows(conn, filters))
+    shown = [r for r in rows if r.maps.total >= min_maps]
+    return CompList(
+        team_maps=sum(r.maps.total for r in rows),
+        min_maps=min_maps,
+        hidden=len(rows) - len(shown),
+        items=shown,
+    )
+
+
+def _comp_rows(conn: Connection, filters: Filters) -> list[CompRow]:
     rows = conn.execute(
         f"""
         {_TEAM_MAPS}
@@ -155,22 +182,16 @@ def comps(
         """,
         filters.params(),
     ).fetchall()
-    shown = [r for r in rows if r["maps"] >= min_maps]
-    return CompList(
-        team_maps=sum(r["maps"] for r in rows),
-        min_maps=min_maps,
-        hidden=len(rows) - len(shown),
-        items=[
-            CompRow(
-                map_name=r["map_name"],
-                agents=r["comp_key"].split(","),
-                archetype=r["archetype"],
-                teams=r["teams"],
-                **_record(r),
-            )
-            for r in shown
-        ],
-    )
+    return [
+        CompRow(
+            map_name=r["map_name"],
+            agents=r["comp_key"].split(","),
+            archetype=r["archetype"],
+            teams=r["teams"],
+            **_record(r),
+        )
+        for r in rows
+    ]
 
 
 @router.get(
@@ -178,9 +199,13 @@ def comps(
     response_model=ArchetypeList,
     summary="Win rate by archetype, and by number of duelists, controllers and so on",
 )
-def archetypes(conn: Conn, filters: FilterParams) -> ArchetypeList:
+def archetypes(conn: Conn, cache: Cache, filters: FilterParams) -> ArchetypeList:
     """`role_counts` compares single with double controller, duelist, etc.; `archetypes` has
     the exact role split. Mirrors pull a common group towards 50%: see `vs_others`."""
+    return cache.get(conn, ("archetypes", *filters.key()), lambda: _archetypes(conn, filters))
+
+
+def _archetypes(conn: Connection, filters: Filters) -> ArchetypeList:
     params = filters.params()
     by_archetype = conn.execute(
         f"""
@@ -227,6 +252,7 @@ def archetypes(conn: Conn, filters: FilterParams) -> ArchetypeList:
 )
 def teams(
     conn: Conn,
+    cache: Cache,
     filters: FilterParams,
     comp: Annotated[
         str | None, Query(description="Five agents, comma-separated, in any order")
@@ -252,6 +278,13 @@ def teams(
     else:
         group = "substring({c}archetype FROM '([0-9])' || left(%(role)s, 1))::integer = %(count)s"
 
+    params = filters.params(comp=agents, archetype=archetype, role=role, count=count)
+    key = ("teams", *filters.key(), tuple(agents or ()), archetype, role, count)
+    return cache.get(conn, key, lambda: _teams(conn, group, params))
+
+
+def _teams(conn: Connection, group: str, params: dict[str, Any]) -> TeamList:
+    """`group` is the SQL test for the comps wanted, with {c} before the column name."""
     rows = conn.execute(
         f"""
         {_TEAM_MAPS}
@@ -263,7 +296,7 @@ def teams(
         JOIN teams t ON t.id = tm.team_id
         GROUP BY t.id
         """,
-        filters.params(comp=agents, archetype=archetype, role=role, count=count),
+        params,
     ).fetchall()
     items = [TeamRow(team_id=r["id"], name=r["name"], tag=r["tag"], **_record(r)) for r in rows]
     items.sort(key=lambda t: (-(t.maps.ci_low or 0), -t.maps.total, t.name))
@@ -273,24 +306,29 @@ def teams(
 @router.get("/agents", response_model=AgentList, summary="Agent pick rates by map or patch")
 def agents(
     conn: Conn,
+    cache: Cache,
     filters: FilterParams,
     breakdown: Annotated[
         Literal["map", "patch"], Query(description="What `columns` and `cells` split by")
     ] = "map",
 ) -> AgentList:
-    """Maps with no known patch count in the totals but have no column in a patch breakdown."""
+    """Every map is in one column: those with no patch listed are in the 'none' patch."""
+    key = ("agents", *filters.key(), breakdown)
+    return cache.get(conn, key, lambda: _agents(conn, filters, breakdown))
+
+
+def _agents(conn: Connection, filters: Filters, breakdown: Literal["map", "patch"]) -> AgentList:
     params = filters.params()
     key = {"map": "map_name", "patch": "patch"}[breakdown]
     columns = {
         r["key"]: r["n"]
         for r in conn.execute(
-            f"{_TEAM_MAPS} SELECT {key} AS key, count(*) AS n FROM tm WHERE {key} IS NOT NULL"
-            " GROUP BY 1",
+            f"{_TEAM_MAPS} SELECT {key} AS key, count(*) AS n FROM tm GROUP BY 1",
             params,
         )
     }
     order = sorted(columns) if breakdown == "map" else sorted(columns, key=_patch_order)[::-1]
-    total = _count_team_maps(conn, params)
+    total = sum(columns.values())
 
     rows = conn.execute(
         f"""
@@ -321,14 +359,13 @@ def agents(
             AgentRow(
                 agent=agent,
                 role=parts[0]["role"],
-                picks=n,
-                pick_rate=round(100 * n / total, 1),
+                picked=rate(n, total),
                 maps=rate(sum(p["wins"] for p in parts), n),
                 vs_others=rate(sum(p["vs_wins"] for p in parts), sum(p["vs_maps"] for p in parts)),
-                cells=[round(100 * picks.get(c, 0) / columns[c], 1) for c in order],
+                cells=[rate(picks.get(c, 0), columns[c]) for c in order],
             )
         )
-    items.sort(key=lambda a: (-a.picks, a.agent))
+    items.sort(key=lambda a: (-a.picked.wins, a.agent))
     return AgentList(
         team_maps=total,
         breakdown=breakdown,
@@ -338,8 +375,12 @@ def agents(
 
 
 @router.get("/sides", response_model=SideList, summary="Attack vs defense rounds on each map")
-def sides(conn: Conn, filters: FilterParams) -> SideList:
+def sides(conn: Conn, cache: Cache, filters: FilterParams) -> SideList:
     """Every round with a known winning side, overtime included."""
+    return cache.get(conn, ("sides", *filters.key()), lambda: _sides(conn, filters))
+
+
+def _sides(conn: Connection, filters: Filters) -> SideList:
     rows = conn.execute(
         f"""
         SELECT mp.map_name, count(DISTINCT mp.id) AS maps, count(*) AS rounds,

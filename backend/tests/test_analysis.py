@@ -7,6 +7,7 @@ import fixtures as fx
 import pytest
 from fastapi.testclient import TestClient
 from test_api import get
+from test_cache import finish_run
 
 from vct.db import Connection
 from vct.pipeline.parse import refresh_comps
@@ -105,6 +106,21 @@ def test_several_events_are_pooled(api: TestClient, synced: Connection) -> None:
     get(api, "/analysis/comps?event=2002&event=abc", 422)
 
 
+def test_patch_filter_handles_maps_with_no_patch(api: TestClient, synced: Connection) -> None:
+    synced.execute("UPDATE maps SET patch = NULL WHERE match_id = %s", (fx.GRAND_FINAL,))
+
+    def total(query: str) -> int:
+        return get(api, f"/analysis/archetypes?{query}")["team_maps"]
+
+    # Every map is under exactly one patch choice, and no filter means all of them
+    assert (total("patch=12.04"), total("patch=none"), total("")) == (4, 4, 8)
+    assert total("patch=none&map=Ascent") == 2
+    for path in ENDPOINTS:
+        sep = "&" if "?" in path else "?"
+        get(api, f"/analysis/{path}{sep}patch=none")
+    assert get(api, "/analysis/sides?patch=none")["overall"]["maps"] == 2
+
+
 def test_excluded_matches_and_incomplete_comps_dont_count(
     api: TestClient,
     synced: Connection,
@@ -115,6 +131,7 @@ def test_excluded_matches_and_incomplete_comps_dont_count(
     assert [m["maps"] for m in get(api, "/analysis/options")["maps"]] == [1, 1]
 
     set_bravo_comp(synced, "Ascent", ["Raze", "Breach", "Viper", "Omen", "Brandnew"])
+    finish_run(synced)  # answers are cached until the next run
     assert get(api, "/analysis/archetypes")["team_maps"] == 3
     assert get(api, "/analysis/agents")["team_maps"] == 3
 
@@ -166,10 +183,15 @@ def test_agent_pick_rates_by_map(api: TestClient, synced: Connection) -> None:
     assert [(c["key"], c["team_maps"]) for c in body["columns"]] == [("Ascent", 4), ("Lotus", 4)]
     agents = {a["agent"]: a for a in body["items"]}
     omen = agents["Omen"]  # Alpha on both maps, Bravo on Ascent only
-    assert (omen["role"], omen["picks"], omen["pick_rate"]) == ("Controller", 6, 75)
-    assert omen["cells"] == [100, 50]
+    assert (omen["role"], record(omen, "picked"), omen["picked"]["pct"]) == (
+        "Controller",
+        (6, 8),
+        75,
+    )
+    assert [(c["wins"], c["total"]) for c in omen["cells"]] == [(4, 4), (2, 4)]
+    assert omen["cells"][1]["ci_low"] == 15
     assert (record(omen), record(omen, "vs_others")) == ((4, 6), (2, 2))
-    assert agents["KAY/O"]["cells"] == [0, 50]
+    assert [c["pct"] for c in agents["KAY/O"]["cells"]] == [0, 50]
     assert body["items"][0]["agent"] == "Omen"
 
 
@@ -179,10 +201,14 @@ def test_agent_pick_rates_by_patch_newest_first(api: TestClient, synced: Connect
         "UPDATE maps SET patch = NULL WHERE map_name = 'Lotus' AND match_id = %s", (fx.GRAND_FINAL,)
     )
     body = get(api, "/analysis/agents?breakdown=patch")
-    assert [(c["key"], c["team_maps"]) for c in body["columns"]] == [("12.04", 2), ("9.11", 4)]
-    assert body["team_maps"] == 8  # the map with no patch still counts in the totals
+    assert [(c["key"], c["team_maps"]) for c in body["columns"]] == [
+        ("12.04", 2),
+        ("9.11", 4),
+        ("none", 2),
+    ]
+    assert body["team_maps"] == 8
     omen = next(a for a in body["items"] if a["agent"] == "Omen")
-    assert (omen["picks"], omen["cells"]) == (6, [50, 100])
+    assert [c["pct"] for c in omen["cells"]] == [50, 100, 50]
 
     assert get(api, "/analysis/options") == {
         "maps": [{"name": "Ascent", "maps": 2}, {"name": "Lotus", "maps": 2}],

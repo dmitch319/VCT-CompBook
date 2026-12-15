@@ -28,7 +28,8 @@ which comps and archetypes win on each map, with a sample size next to every win
   attack/defense round split. Each player's rating, ACS, K/D/A, KAST, ADR, HS% and
   first kills/deaths, and round-by-round results for a single map.
 - **Analysis**: what wins and what fails, filtered by map, patch and one or more events, and
-  sorted best or worst first. Every win rate has its sample size and 95% range.
+  sorted best or worst first. Every rate shows its sample size and 95% range (Wilson
+  interval), charted with error bars, and a slider sets the minimum sample.
   - *Comps*: win rate of each comp on each map. Open one to see each team's record with it.
   - *Archetypes*: single vs double controller, duelist and so on, and exact role splits.
   - *Agents*: pick rates by map or patch, and win rates.
@@ -91,7 +92,12 @@ Because every vlrggapi response is stored as received, all tables can be rebuilt
 
 The analysis endpoints take several events by repeating `event=`. They count one result
 per team per map. When both teams run the same comp (a mirror) that adds a win and a loss,
-so each record also has `vs_others`, which leaves mirrors out.
+so each record also has `vs_others`, which leaves mirrors out. `patch=none` selects the maps
+vlr.gg lists no patch for.
+
+Their answers are cached in memory per set of filters, and cleared when a pipeline run
+finishes (the API checks `sync_runs` on each request). `vct-pipeline seed` and `track` don't
+record a run, so changes made by those alone show after the next run, or within an hour.
 
 Interactive docs are at `/docs` on any running API.
 

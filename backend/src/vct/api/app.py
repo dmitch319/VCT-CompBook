@@ -15,6 +15,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
 import vct
+from vct.api.cache import AnalysisCache
 from vct.api.routers import analysis, events, matches, meta
 from vct.config import Settings, get_settings
 
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         summary="Pro Valorant matches, comps and players, collected from vlr.gg.",
         lifespan=lifespan,
     )
+    app.state.analysis_cache = AnalysisCache()
     if settings.cors_origins or settings.cors_origin_regex:
         app.add_middleware(
             CORSMiddleware,

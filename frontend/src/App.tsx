@@ -1,9 +1,13 @@
+import { lazy, Suspense } from "react";
 import { Link, NavLink, Route, Routes } from "react-router-dom";
 
 import { LastSyncLabel } from "./components/LastSyncLabel";
-import AnalysisPage from "./pages/AnalysisPage";
+import { Loading } from "./components/Status";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
+
+// Loaded when opened: it brings the chart library, which the match pages don't need
+const AnalysisPage = lazy(() => import("./pages/AnalysisPage"));
 
 export default function App() {
   return (
@@ -25,7 +29,14 @@ export default function App() {
         <Routes>
           <Route path="/" element={<MatchesPage />} />
           <Route path="/matches/:id" element={<MatchPage />} />
-          <Route path="/analysis" element={<AnalysisPage />} />
+          <Route
+            path="/analysis"
+            element={
+              <Suspense fallback={<Loading />}>
+                <AnalysisPage />
+              </Suspense>
+            }
+          />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

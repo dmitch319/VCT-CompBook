@@ -220,24 +220,25 @@ class TeamList(BaseModel):
 
 
 class AgentColumn(BaseModel):
-    key: str = Field(description="Map name or patch")
+    key: str = Field(description="Map name or patch; 'none' for maps with no patch listed")
     team_maps: int = Field(description="One per team per map played")
 
 
 class AgentRow(BaseModel):
     agent: str
     role: Role | None
-    picks: int = Field(description="Team-maps with the agent")
-    pick_rate: float = Field(description="Percent of team-maps, 0-100")
+    picked: Rate = Field(description="Team-maps with the agent, out of every team-map")
     maps: Rate = Field(description="Maps won with the agent")
     vs_others: Rate = Field(description="Maps won when the opponent didn't have the agent")
-    cells: list[float] = Field(description="Pick rate per column, in the order of `columns`")
+    cells: list[Rate] = Field(description="Pick rate per column, in the order of `columns`")
 
 
 class AgentList(BaseModel):
     team_maps: int = Field(description="Sample size: one per team per map played")
     breakdown: Literal["map", "patch"]
-    columns: list[AgentColumn] = Field(description="Maps by name, or patches newest first")
+    columns: list[AgentColumn] = Field(
+        description="Maps by name, or patches newest first and then 'none'"
+    )
     items: list[AgentRow] = Field(description="Most picked first")
 
 
@@ -265,6 +266,4 @@ class PatchOption(BaseModel):
 class AnalysisOptions(BaseModel):
     maps: list[MapOption] = Field(description="By name")
     patches: list[PatchOption] = Field(description="Newest first")
-    maps_without_patch: int = Field(
-        description="Maps vlr.gg shows no patch for; a patch filter leaves them out"
-    )
+    maps_without_patch: int = Field(description="Maps vlr.gg shows no patch for: patch=none")

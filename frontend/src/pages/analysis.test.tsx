@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type {
   AgentList,
@@ -70,6 +70,11 @@ function names(table: HTMLElement): string[] {
     .map((r) => r.querySelector("td")?.textContent ?? "");
 }
 
+// The page is loaded lazily; have it ready so the first test does not wait for it
+beforeAll(async () => {
+  await import("./AnalysisPage");
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -86,6 +91,11 @@ describe("comps", () => {
     expect(within(best).getByText("9–3")).toBeInTheDocument();
     expect(within(best).getByText("38–88%")).toBeInTheDocument();
     expect(screen.getByText(/7 with fewer than 10 maps are hidden/)).toBeInTheDocument();
+    // Every other rate in the row has its range and sample too
+    expect(within(best).getByText("38–88% · n=12")).toBeInTheDocument(); // no mirrors
+    expect(within(best).getByText("25–75% · n=120")).toBeInTheDocument(); // attack
+    expect(within(best).getByText("28–78% · n=120")).toBeInTheDocument(); // defense
+    expect(screen.getByRole("figure", { name: "Comps chart" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Worst first" }));
     expect(currentUrl()).toBe("/analysis?sort=win");
@@ -125,7 +135,7 @@ describe("comps", () => {
     await waitFor(() => expect(screen.getByLabelText("Map")).toHaveValue("Ascent"));
     // Not in the event list, but still shown
     expect(screen.getByRole("button", { name: "Event: Event 2001" })).toBeInTheDocument();
-    expect(screen.getByText(/4 maps have no patch listed/)).toBeInTheDocument();
+    expect(screen.getByText(/no patch for 4 maps/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
       "href",
       "/analysis?map=Ascent&event=2001&patch=12.04&min=3&view=agents",
@@ -164,6 +174,35 @@ describe("comps", () => {
 
     fireEvent.keyDown(screen.getByRole("checkbox", { name: /London/ }), { key: "Escape" });
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("sets the minimum with a slider that starts at 10", async () => {
+    const calls = mockApi({
+      ...base,
+      "/analysis/comps?min_maps=10": comps,
+      "/analysis/comps?min_maps=4": { ...comps, min_maps: 4 },
+    });
+    const { currentUrl } = renderApp("/analysis");
+    const slider = await screen.findByRole("slider", { name: /Min. maps/ });
+    expect(slider).toHaveValue("10");
+
+    for (const value of ["8", "6", "4"]) fireEvent.change(slider, { target: { value } });
+    await waitFor(() => expect(currentUrl()).toBe("/analysis?min=4"));
+    await waitFor(() => expect(calls).toContain("/analysis/comps?min_maps=4"));
+    expect(calls).not.toContain("/analysis/comps?min_maps=8"); // only where it settles
+  });
+
+  it("can choose the maps with no patch listed", async () => {
+    const calls = mockApi({
+      ...base,
+      "/analysis/comps?min_maps=10": comps,
+      "/analysis/comps?patch=none&min_maps=10": comps,
+    });
+    renderApp("/analysis");
+    await screen.findByRole("option", { name: "No patch listed (4)" });
+    fireEvent.change(screen.getByLabelText("Patch"), { target: { value: "none" } });
+    await waitFor(() => expect(calls).toContain("/analysis/comps?patch=none&min_maps=10"));
+    expect(screen.queryByText(/no patch for 4 maps/)).not.toBeInTheDocument();
   });
 
   it("offers the rare comps when the minimum hides all of them", async () => {
@@ -240,8 +279,8 @@ describe("other views", () => {
         { key: "Lotus", team_maps: 20 },
       ],
       items: [
-        { agent: "Omen", role: "Controller", picks: 40, pick_rate: 66.7, maps: rate(20, 40), vs_others: rate(5, 10), cells: [90, 20] },
-        { agent: "Viper", role: "Controller", picks: 30, pick_rate: 50, maps: rate(18, 30), vs_others: rate(9, 12), cells: [35, 80] },
+        { agent: "Omen", role: "Controller", picked: rate(40, 60), maps: rate(20, 40), vs_others: rate(5, 10), cells: [rate(36, 40), rate(4, 20)] },
+        { agent: "Viper", role: "Controller", picked: rate(30, 60), maps: rate(18, 30), vs_others: rate(9, 12), cells: [rate(14, 40), rate(16, 20)] },
       ],
     };
     mockApi({ ...base, "/analysis/agents?breakdown=map": data });
@@ -249,6 +288,10 @@ describe("other views", () => {
 
     const picks = await screen.findByRole("table", { name: "Pick rates" });
     expect(names(picks)).toEqual(["Omen", "Viper"]);
+    // Pick rates have a range in the cell and the sample in the heading or beside it
+    expect(within(picks).getByText("33–83% · n=60")).toBeInTheDocument();
+    expect(within(picks).getByText("45–95%")).toBeInTheDocument();
+    expect(within(picks).getByText("n=40")).toBeInTheDocument();
     fireEvent.click(within(picks).getByRole("button", { name: /Lotus/ }));
     expect(names(picks)).toEqual(["Viper", "Omen"]);
     expect(names(screen.getByRole("table", { name: "Agent win rates" }))).toEqual(["Viper", "Omen"]);
@@ -267,7 +310,7 @@ describe("other views", () => {
 
     const table = await screen.findByRole("table", { name: "Round balance" });
     expect(names(table)).toEqual(["Split", "Ascent", "All maps"]);
-    expect(screen.queryByLabelText("Min. maps")).not.toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Defense-sided first" }));
     expect(names(table)).toEqual(["Ascent", "Split", "All maps"]);
   });
