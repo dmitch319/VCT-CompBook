@@ -10,6 +10,7 @@ from typing import Any
 
 EVENT_ID = 2001
 MATCH_ID = 1001
+GRAND_FINAL = 1003  # only in the API tests' `synced` fixture
 ALPHA, BRAVO = 11, 22
 
 

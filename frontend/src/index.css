@@ -13,6 +13,7 @@
   --neg: #ef6b6b;
   --atk: #e8a33d;
   --def: #6aa9ff;
+  --mark: #3ec7b0; /* chart marks */
   --radius: 6px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
@@ -547,6 +548,292 @@ select {
   color: var(--def);
 }
 
+/* ------------------------------------------------------------------------ analysis */
+
+.site-header nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.site-header nav a.active {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.filters select {
+  max-width: min(20rem, 70vw);
+}
+
+.event-picker {
+  position: relative;
+}
+
+.event-picker > button {
+  display: flex;
+  gap: 0.6rem;
+  max-width: min(20rem, 70vw);
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.event-picker > button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.event-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: min(26rem, 80vw);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+
+.event-menu-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.event-menu-head button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.event-menu-head button:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+.event-options {
+  max-height: min(22rem, 55vh);
+  overflow-y: auto;
+  padding: 0.25rem 0;
+}
+
+.event-options label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.event-options label:hover {
+  background: var(--panel-2);
+}
+
+.event-options input {
+  accent-color: var(--accent);
+}
+
+.note {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.analysis {
+  margin-bottom: 1rem;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.analysis > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0 1rem 0.5rem;
+}
+
+.analysis > .note {
+  padding: 0 1rem;
+}
+
+.analysis > .toggle {
+  margin: 0 1rem 0.6rem;
+}
+
+.toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.toggle button,
+.show-all {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.toggle button:hover,
+.show-all:hover {
+  background: var(--panel-2);
+}
+
+.toggle button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.show-all {
+  display: block;
+  margin: 0.6rem auto;
+}
+
+.data-table th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.data-table th button:hover,
+.data-table th[aria-sort] {
+  color: var(--text);
+}
+
+.data-table small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.sort-arrow {
+  display: inline-block;
+  width: 0.9em;
+  font-size: 0.65rem;
+  text-align: right;
+}
+
+.data-table .what,
+.data-table .text {
+  text-align: left;
+}
+
+/* The row's name stays in view while the numbers scroll */
+.data-table .what {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel) padding-box; /* padding-box: don't paint over the row line */
+}
+
+.data-table tfoot td {
+  border-top: 2px solid var(--border);
+}
+
+.open-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.open-row:hover .agent,
+.open-row:hover b {
+  color: var(--accent);
+}
+
+.caret {
+  color: var(--muted);
+}
+
+.data-table .detail-row > td {
+  padding: 0.25rem 0 0.75rem 1.5rem;
+  background: var(--bg);
+  text-align: left;
+}
+
+.detail-row .data-table {
+  width: auto;
+}
+
+/* A rate with its range and sample under it */
+.rate-cell {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.rate-chart {
+  margin: 0;
+  padding: 0 1rem;
+}
+
+.rate-chart + .note {
+  padding: 0 1rem;
+}
+
+.chart-tip {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+input[type="range"] {
+  width: 9rem;
+  accent-color: var(--accent);
+}
+
+.filter output {
+  min-width: 1.5rem;
+  color: var(--text);
+}
+
+.data-table td.heat-cell {
+  padding: 1px;
+}
+
+.data-table th.heat-cell {
+  padding: 0.45rem 0.4rem;
+}
+
+/* --heat is the pick rate scaled down, so the text stays readable at 100% */
+.heat {
+  display: flex;
+  padding: 0.4rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mark) var(--heat), var(--panel));
+}
+
 /* ------------------------------------------------------------------------- phones */
 
 @media (max-width: 700px) {
@@ -585,5 +872,24 @@ select {
 
   .score {
     font-size: 1.75rem;
+  }
+
+  /* The event list opens under the filters at their full width, so it can't run off screen */
+  .filters {
+    position: relative;
+  }
+
+  .event-picker {
+    position: static;
+  }
+
+  .event-menu {
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+
+  .data-table .what .comp-agents {
+    width: 9rem;
   }
 }

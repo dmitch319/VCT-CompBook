@@ -1,35 +1,14 @@
 """API tests: a real app and Postgres, filled by a pipeline sync of the fixture responses."""
 
-from collections.abc import Iterator
 from typing import Any
 
 import fixtures as fx
-import pytest
 from conftest import TEST_DATABASE_URL
 from fastapi.testclient import TestClient
-from test_pipeline import FakeVlrggapi, add_grand_final, run_full_sync
 
 from vct.api.app import create_app
 from vct.config import Settings
 from vct.db import Connection
-
-GRAND_FINAL = 1003
-
-
-@pytest.fixture
-def api(db: Connection) -> Iterator[TestClient]:
-    settings = Settings(database_url=TEST_DATABASE_URL, vlrggapi_url="unused")
-    with TestClient(create_app(settings)) as client:
-        yield client
-
-
-@pytest.fixture
-def synced(db: Connection) -> Connection:
-    """Event 2001 with two parsed matches: 1001 (Mar 10) and the grand final (Mar 12)."""
-    vlr = FakeVlrggapi()
-    add_grand_final(vlr, GRAND_FINAL)
-    run_full_sync(db, vlr)
-    return db
 
 
 def get(api: TestClient, url: str, status: int = 200) -> Any:
@@ -44,7 +23,7 @@ def get(api: TestClient, url: str, status: int = 200) -> Any:
 def test_matches_lists_parsed_matches_newest_first(api: TestClient, synced: Connection) -> None:
     body = get(api, "/matches")
     assert (body["total"], body["limit"], body["offset"]) == (2, 20, 0)
-    assert [m["id"] for m in body["items"]] == [GRAND_FINAL, fx.MATCH_ID]  # 1002 is upcoming
+    assert [m["id"] for m in body["items"]] == [fx.GRAND_FINAL, fx.MATCH_ID]  # 1002 is upcoming
 
     m = body["items"][1]
     assert m["event"] == {"id": fx.EVENT_ID, "name": "Champions Tour 2026: Masters Santiago"}
@@ -79,9 +58,9 @@ def test_matches_pages_and_filters_by_event(api: TestClient, synced: Connection)
 
 
 def test_excluded_and_untracked_matches_are_hidden(api: TestClient, synced: Connection) -> None:
-    synced.execute("INSERT INTO match_exclusions VALUES (%s, 'test')", (GRAND_FINAL,))
+    synced.execute("INSERT INTO match_exclusions VALUES (%s, 'test')", (fx.GRAND_FINAL,))
     assert [m["id"] for m in get(api, "/matches")["items"]] == [fx.MATCH_ID]
-    get(api, f"/matches/{GRAND_FINAL}", 404)
+    get(api, f"/matches/{fx.GRAND_FINAL}", 404)
 
     synced.execute("UPDATE events SET tracked = false WHERE id = %s", (fx.EVENT_ID,))
     assert get(api, "/matches")["total"] == 0
@@ -234,7 +213,8 @@ def test_events_lists_only_events_with_visible_matches(api: TestClient, synced: 
     assert events[0]["last_played_at"] == "2026-03-12T18:00:00Z"
 
     synced.execute(
-        "INSERT INTO match_exclusions VALUES (%s, 'test'), (%s, 'test')", (fx.MATCH_ID, GRAND_FINAL)
+        "INSERT INTO match_exclusions VALUES (%s, 'test'), (%s, 'test')",
+        (fx.MATCH_ID, fx.GRAND_FINAL),
     )
     assert get(api, "/events") == []
 

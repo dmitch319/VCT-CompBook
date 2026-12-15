@@ -1,4 +1,5 @@
 // Display helpers. Pure functions, so they are easy to test.
+import type { Rate } from "./api";
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -50,11 +51,22 @@ export function stat(value: number | null, decimals = 0, suffix = ""): string {
   return value == null ? "–" : `${value.toFixed(decimals)}${suffix}`;
 }
 
+/** A rate's 95% confidence interval: "39–86%". */
+export function rangeText(r: Rate, decimals = 0): string {
+  return `${stat(r.ci_low, decimals)}–${stat(r.ci_high, decimals, "%")}`;
+}
+
 /** "+3", "-2", "0"; "–" when either side is missing. */
 export function diff(a: number | null, b: number | null): string {
   if (a == null || b == null) return "–";
   const d = a - b;
   return d > 0 ? `+${d}` : String(d);
+}
+
+/** Read a comma-separated list of positive integers, skipping anything invalid or repeated. */
+export function positiveInts(value: string | null): number[] {
+  const ints = (value ?? "").split(",").map(positiveInt);
+  return [...new Set(ints.filter((n) => n != null))];
 }
 
 /** Read a positive integer from the query string, or null if absent or invalid. */

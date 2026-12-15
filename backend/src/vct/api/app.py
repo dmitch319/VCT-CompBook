@@ -15,7 +15,8 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
 import vct
-from vct.api.routers import events, matches, meta
+from vct.api.cache import AnalysisCache
+from vct.api.routers import analysis, events, matches, meta
 from vct.config import Settings, get_settings
 
 # The data only changes when the pipeline syncs (every few hours at most), so browsers
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         summary="Pro Valorant matches, comps and players, collected from vlr.gg.",
         lifespan=lifespan,
     )
+    app.state.analysis_cache = AnalysisCache()
     if settings.cors_origins or settings.cors_origin_regex:
         app.add_middleware(
             CORSMiddleware,
@@ -76,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Cache-Control"] = CACHE_CONTROL
         return response
 
+    app.include_router(analysis.router)
     app.include_router(events.router)
     app.include_router(matches.router)
     app.include_router(meta.router)

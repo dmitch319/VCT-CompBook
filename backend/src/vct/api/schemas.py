@@ -144,3 +144,126 @@ class LastSync(BaseModel):
     status: Literal["success", "partial"] | None
     mode: str | None = Field(description="backfill or incremental")
     matches_fetched: int | None
+
+
+# ------------------------------------------------------------------------- /analysis
+
+
+class Rate(BaseModel):
+    """Wins out of a sample, with the 95% Wilson confidence interval. NULL if total is 0."""
+
+    wins: int
+    total: int = Field(description="Sample size")
+    pct: float | None = Field(description="Percent, 0-100")
+    ci_low: float | None = Field(description="Percent, 0-100")
+    ci_high: float | None = Field(description="Percent, 0-100")
+
+
+class CompRecord(BaseModel):
+    """How a comp (or a group of comps) did. Each team on each map counts once, so a
+    mirror (both teams on it) adds a win and a loss; vs_others leaves mirrors out."""
+
+    maps: Rate = Field(description="Maps won, over every team-map")
+    vs_others: Rate = Field(description="Maps won, leaving out mirrors")
+    attack: Rate = Field(description="Attack rounds won, overtime not included")
+    defense: Rate = Field(description="Defense rounds won, overtime not included")
+
+
+class CompRow(CompRecord):
+    map_name: str
+    agents: list[str] = Field(description="Sorted alphabetically")
+    archetype: str = Field(description="Role counts, e.g. 1D-2I-1C-1S")
+    teams: int = Field(description="Teams that played it")
+
+
+class CompList(BaseModel):
+    team_maps: int = Field(description="Sample size: one per team per map played")
+    min_maps: int
+    hidden: int = Field(description="Comps left out for having fewer than min_maps maps")
+    items: list[CompRow] = Field(description="Highest win rate first")
+
+
+Role = Literal["Duelist", "Initiator", "Controller", "Sentinel"]
+
+
+class ArchetypeRow(CompRecord):
+    archetype: str = Field(description="Role counts, e.g. 1D-2I-1C-1S")
+    teams: int = Field(description="Teams that played it")
+
+
+class RoleCountRow(CompRecord):
+    """Every comp with this many agents of one role, e.g. double controller."""
+
+    role: Role
+    count: int
+    teams: int = Field(description="Teams that played it")
+
+
+class ArchetypeList(BaseModel):
+    team_maps: int = Field(description="Sample size: one per team per map played")
+    role_counts: list[RoleCountRow] = Field(
+        description="By role, then count. A comp is in one row per role."
+    )
+    archetypes: list[ArchetypeRow] = Field(description="Highest win rate first")
+
+
+class TeamRow(CompRecord):
+    team_id: int
+    name: str
+    tag: str | None
+
+
+class TeamList(BaseModel):
+    items: list[TeamRow] = Field(
+        description="Best-proven first: by the low end of the win rate's confidence interval"
+    )
+
+
+class AgentColumn(BaseModel):
+    key: str = Field(description="Map name or patch; 'none' for maps with no patch listed")
+    team_maps: int = Field(description="One per team per map played")
+
+
+class AgentRow(BaseModel):
+    agent: str
+    role: Role | None
+    picked: Rate = Field(description="Team-maps with the agent, out of every team-map")
+    maps: Rate = Field(description="Maps won with the agent")
+    vs_others: Rate = Field(description="Maps won when the opponent didn't have the agent")
+    cells: list[Rate] = Field(description="Pick rate per column, in the order of `columns`")
+
+
+class AgentList(BaseModel):
+    team_maps: int = Field(description="Sample size: one per team per map played")
+    breakdown: Literal["map", "patch"]
+    columns: list[AgentColumn] = Field(
+        description="Maps by name, or patches newest first and then 'none'"
+    )
+    items: list[AgentRow] = Field(description="Most picked first")
+
+
+class SideRow(BaseModel):
+    map_name: str
+    maps: int = Field(description="Maps played")
+    attack: Rate = Field(description="Rounds won by the attackers; the rest went to defense")
+
+
+class SideList(BaseModel):
+    overall: SideRow | None = Field(description="Every map together; NULL if there are none")
+    items: list[SideRow] = Field(description="Most attack-sided first")
+
+
+class MapOption(BaseModel):
+    name: str
+    maps: int
+
+
+class PatchOption(BaseModel):
+    patch: str
+    maps: int
+
+
+class AnalysisOptions(BaseModel):
+    maps: list[MapOption] = Field(description="By name")
+    patches: list[PatchOption] = Field(description="Newest first")
+    maps_without_patch: int = Field(description="Maps vlr.gg shows no patch for: patch=none")
