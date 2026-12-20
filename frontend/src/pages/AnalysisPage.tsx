@@ -3,22 +3,28 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import {
   NO_PATCH,
+  type AdjustedCompRow,
   type AgentRow,
   type AnalysisFilters,
   type ArchetypeRow,
   type CompGroup,
   type CompRow,
+  type ModelEvaluation,
+  type ModelScore,
   type Rate,
   type Role,
   type RoleCountRow,
   type SideRow,
+  type TeamRating,
   type TeamRow,
+  useAdjustedComps,
   useAgents,
   useAnalysisOptions,
   useArchetypes,
   useComps,
   useEvents,
   useSides,
+  useStrength,
   useTeamsOn,
 } from "../api";
 import {
@@ -30,15 +36,17 @@ import {
   ParamToggle,
   Result,
 } from "../components/AnalysisControls";
+import { CalibrationChart } from "../components/CalibrationChart";
 import { type Column, DataTable } from "../components/DataTable";
 import { MinSlider } from "../components/MinSlider";
 import { RateCell } from "../components/RateCells";
 import { noMirrorsColumn, sideColumns, winColumns } from "../components/rateColumns";
 import { EventPicker } from "../components/EventPicker";
-import { positiveInt, positiveInts, rangeText, stat } from "../format";
+import { formatDate, positiveInt, positiveInts, rangeText, stat } from "../format";
 
 const VIEWS = [
   ["comps", "Comps"],
+  ["adjusted", "Comp value"],
   ["archetypes", "Archetypes"],
   ["agents", "Agents"],
   ["sides", "Attack vs defense"],
@@ -107,18 +115,23 @@ export default function AnalysisPage() {
           options={options.data?.maps.map((m) => [m.name, `${m.name} (${m.maps})`])}
           onChange={(v) => setFilter("map", v)}
         />
-        <EventPicker
-          events={events.data ?? []}
-          selected={filters.event}
-          onChange={(ids) => setFilter("event", ids.join(","))}
-        />
-        <FilterSelect
-          label="Patch"
-          all="All patches"
-          value={filters.patch}
-          options={patches}
-          onChange={(v) => setFilter("patch", v)}
-        />
+        {/* The model learns from every event and patch, so it can't be narrowed to some */}
+        {view !== "adjusted" && (
+          <>
+            <EventPicker
+              events={events.data ?? []}
+              selected={filters.event}
+              onChange={(ids) => setFilter("event", ids.join(","))}
+            />
+            <FilterSelect
+              label="Patch"
+              all="All patches"
+              value={filters.patch}
+              options={patches}
+              onChange={(v) => setFilter("patch", v)}
+            />
+          </>
+        )}
         {view !== "sides" && (
           <MinSlider
             label="Min. maps"
@@ -128,7 +141,7 @@ export default function AnalysisPage() {
           />
         )}
       </div>
-      {filters.patch && filters.patch !== NO_PATCH && noPatch > 0 && (
+      {view !== "adjusted" && filters.patch && filters.patch !== NO_PATCH && noPatch > 0 && (
         <p className="note muted">
           vlr.gg lists no patch for {noPatch} maps, so they aren’t counted here. To see them, choose
           “No patch listed”.
@@ -147,6 +160,7 @@ export default function AnalysisPage() {
         ))}
       </nav>
       {view === "comps" && <Comps filters={filters} minMaps={minMaps} />}
+      {view === "adjusted" && <Adjusted map={filters.map} minMaps={minMaps} />}
       {view === "archetypes" && <Archetypes filters={filters} minMaps={minMaps} />}
       {view === "agents" && <Agents filters={filters} minMaps={minMaps} />}
       {view === "sides" && <Sides filters={filters} />}
@@ -167,9 +181,10 @@ const teamsColumn: Column<{ teams: number }> = {
 
 // ------------------------------------------------------------------------------- comps
 
-const compKey = (c: CompRow) => `${c.map_name}:${c.agents.join(",")}`;
+type CompOnMap = Pick<CompRow, "map_name" | "agents">;
+const compKey = (c: CompOnMap) => `${c.map_name}:${c.agents.join(",")}`;
 
-const COMP_COLUMNS: Column<CompRow>[] = [
+const COMP_NAME_COLUMNS: Column<CompOnMap>[] = [
   {
     key: "comp",
     label: "Comp",
@@ -196,6 +211,10 @@ const COMP_COLUMNS: Column<CompRow>[] = [
     className: "text",
     text: true,
   },
+];
+
+const COMP_COLUMNS: Column<CompRow>[] = [
+  ...COMP_NAME_COLUMNS,
   ...winColumns<CompRow>(),
   noMirrorsColumn<CompRow>(MIRROR_TITLE),
   ...sideColumns<CompRow>(),
@@ -230,13 +249,7 @@ function Comps({ filters, minMaps }: ViewProps) {
                 size={(r) => r.maps.total}
                 defaultSort={BEST_FIRST}
                 chart={{
-                  row: (r) => ({
-                    key: compKey(r),
-                    name: r.agents.join(", "),
-                    shortName: r.agents.map((a) => a.slice(0, 3)).join(" "),
-                    context: r.map_name,
-                    rate: r.maps,
-                  }),
+                  row: (r) => ({ ...compChartRow(r), rate: r.maps }),
                   unit: "maps",
                 }}
                 openKey={params.get("open")}
@@ -254,6 +267,13 @@ function Comps({ filters, minMaps }: ViewProps) {
     </Result>
   );
 }
+
+const compChartRow = (r: CompOnMap) => ({
+  key: compKey(r),
+  name: r.agents.join(", "),
+  shortName: r.agents.map((a) => a.slice(0, 3)).join(" "),
+  context: r.map_name,
+});
 
 const TEAM_COLUMNS: Column<TeamRow>[] = [
   {
@@ -285,6 +305,262 @@ function Teams({ group, filters }: { group: CompGroup; filters: AnalysisFilters 
           defaultSort={{ key: "range", desc: true }}
           param="tsort"
         />
+      )}
+    </Result>
+  );
+}
+
+// -------------------------------------------------------------------------- comp value
+
+const ADJUSTED_COLUMNS: Column<AdjustedCompRow>[] = [
+  ...COMP_NAME_COLUMNS,
+  {
+    key: "win",
+    label: "Adjusted",
+    title: "Expected win rate between equally strong teams, against the map’s average comp",
+    value: (r) => r.adjusted,
+    render: (r) => <b>{stat(r.adjusted, 1, "%")}</b>,
+  },
+  {
+    key: "range",
+    label: "95% range",
+    title: "Sorts by the low end for the best-proven, or the high end for the worst-proven.",
+    value: (r, desc) => (desc ? r.adjusted_low : r.adjusted_high),
+    render: (r) => `${stat(r.adjusted_low)}–${stat(r.adjusted_high, 0, "%")}`,
+  },
+  {
+    key: "raw",
+    label: "Raw win rate",
+    title: "Maps won out of maps played, as on the Comps tab",
+    value: (r) => r.maps.pct,
+    render: (r) => <RateCell rate={r.maps} unit="maps" />,
+  },
+  {
+    key: "expected",
+    label: "From strength",
+    title: "The win rate the teams’ Elo ratings alone predicted for those maps",
+    value: (r) => r.expected,
+    render: (r) => stat(r.expected, 1, "%"),
+  },
+  {
+    key: "maps",
+    label: "Maps",
+    title: "Sample size: one per team per map played",
+    value: (r) => r.maps.total,
+    render: (r) => r.maps.total,
+  },
+  teamsColumn,
+];
+
+/** What each comp adds once team strength is taken out, and whether to believe it. */
+function Adjusted({ map, minMaps }: { map: string | null; minMaps: number }) {
+  const comps = useAdjustedComps(map, minMaps);
+  const [params] = useSearchParams();
+  return (
+    <Result query={comps}>
+      {(data) =>
+        data.trained_at == null ? (
+          <p className="message">The model hasn’t been trained yet. It is after the next sync.</p>
+        ) : (
+          <>
+            {data.evaluation && <Finding evaluation={data.evaluation} />}
+            <section className="panel analysis">
+              <header>
+                <h2>Comp value, adjusted for team strength{map && ` on ${map}`}</h2>
+                <EndsToggle />
+              </header>
+              {data.items.length === 0 ? (
+                <Empty hidden={data.hidden} minMaps={data.min_maps} />
+              ) : (
+                <>
+                  <p className="note muted">
+                    Raw win rates flatter whatever strong teams play. This is each comp’s expected
+                    win rate if both teams were equally strong and the opponent brought the map’s
+                    average comp. It counts every event and patch.
+                    <HiddenNote hidden={data.hidden} min={data.min_maps} />
+                  </p>
+                  <DataTable
+                    label="Comp value"
+                    rows={data.items}
+                    columns={map ? ADJUSTED_COLUMNS.filter((c) => c.key !== "map") : ADJUSTED_COLUMNS}
+                    rowKey={compKey}
+                    size={(r) => r.maps.total}
+                    defaultSort={BEST_FIRST}
+                    chart={{
+                      row: (r) => ({
+                        ...compChartRow(r),
+                        rate: {
+                          ...r.maps,
+                          pct: r.adjusted,
+                          ci_low: r.adjusted_low,
+                          ci_high: r.adjusted_high,
+                        },
+                        raw: r.maps.pct,
+                      }),
+                      unit: "maps",
+                      zoom: true,
+                      legend: (
+                        <>
+                          <span className="key-dot" aria-hidden="true" /> Adjusted, with its 95%
+                          range. <span className="key-ring" aria-hidden="true" /> Raw win rate.
+                        </>
+                      ),
+                    }}
+                    openKey={params.get("open")}
+                    detail={(r) => (
+                      <Teams
+                        group={{ comp: r.agents.join(",") }}
+                        filters={{ map: r.map_name, event: [], patch: null }}
+                      />
+                    )}
+                  />
+                </>
+              )}
+            </section>
+            {data.evaluation && <Scores evaluation={data.evaluation} />}
+            <Strength />
+          </>
+        )
+      }
+    </Result>
+  );
+}
+
+const FINDINGS: Record<ModelEvaluation["verdict"], [title: string, text: string]> = {
+  better: [
+    "Comps matter beyond team strength, a little",
+    "knowing both comps predicted the winner better than team strength alone.",
+  ],
+  unproven: [
+    "Comps add little beyond team strength",
+    "knowing both comps didn’t predict the winner reliably better than team strength alone. Treat the values below as hints, not proof.",
+  ],
+  worse: [
+    "Comps add nothing beyond team strength",
+    "knowing both comps made the predictions worse than team strength alone. Don’t rely on the values below.",
+  ],
+};
+
+function Finding({ evaluation: e }: { evaluation: ModelEvaluation }) {
+  const [title, text] = FINDINGS[e.verdict];
+  return (
+    <section className="panel analysis">
+      <header>
+        <h2>{title}</h2>
+      </header>
+      <p className="note">
+        On {e.maps.toLocaleString("en")} maps from {e.events} events the model hadn’t seen, {text}
+      </p>
+    </section>
+  );
+}
+
+const MODEL_NAMES: Record<ModelScore["model"], string> = {
+  coin: "Always 50%",
+  elo: "Team strength (Elo) alone",
+  comps: "Elo and comps",
+  boosting: "Elo and comps, gradient boosting",
+};
+
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(4)}`;
+
+function Scores({ evaluation: e }: { evaluation: ModelEvaluation }) {
+  return (
+    <section className="panel analysis">
+      <header>
+        <h2>How good are the predictions?</h2>
+      </header>
+      <p className="note muted">
+        Each event since {formatDate(`${e.since}T12:00:00`)} was predicted using only the maps
+        played before it. Lower scores are better. A difference is only convincing if its whole 95%
+        range is on one side of zero.
+      </p>
+      <div className="table-scroll">
+        <table className="stats data-table" aria-label="Model scores">
+          <thead>
+            <tr>
+              <th className="what">Prediction from</th>
+              <th title="Punishes confident wrong predictions">Log loss</th>
+              <th title="Average squared error">Brier score</th>
+              <th title="Difference in log loss; negative is better than Elo">Log loss vs Elo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {e.models.map((m) => (
+              <tr key={m.model}>
+                <td className="what">{MODEL_NAMES[m.model]}</td>
+                <td>{m.log_loss.toFixed(4)}</td>
+                <td>{m.brier.toFixed(4)}</td>
+                <td>
+                  {m.vs_elo ? (
+                    <span className="rate-cell">
+                      <span>{signed(m.vs_elo.mean)}</span>
+                      <small>
+                        {signed(m.vs_elo.ci_low)} to {signed(m.vs_elo.ci_high)}
+                      </small>
+                    </span>
+                  ) : (
+                    "–"
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <CalibrationChart bins={e.calibration} />
+    </section>
+  );
+}
+
+const STRENGTH_COLUMNS: Column<TeamRating>[] = [
+  {
+    key: "team",
+    label: "Team",
+    value: (r) => r.name,
+    render: (r) => <b>{r.name}</b>,
+    className: "what",
+    text: true,
+  },
+  {
+    key: "elo",
+    label: "Elo",
+    title: "1500 is average",
+    value: (r) => r.elo,
+    render: (r) => r.elo,
+  },
+  { key: "maps", label: "Maps", value: (r) => r.maps, render: (r) => r.maps },
+  {
+    key: "last",
+    label: "Last played",
+    value: (r) => Date.parse(r.last_played_at),
+    render: (r) => formatDate(r.last_played_at),
+  },
+];
+
+function Strength() {
+  const strength = useStrength();
+  return (
+    <Result query={strength}>
+      {({ items }) => (
+        <section className="panel analysis">
+          <header>
+            <h2>Team strength</h2>
+          </header>
+          <p className="note muted">
+            Elo ratings from every map, bigger wins counting more. A team rated 100 higher is
+            expected to win about 64% of maps. Teams that played in the last year are listed.
+          </p>
+          <DataTable
+            label="Team strength"
+            rows={items}
+            columns={STRENGTH_COLUMNS}
+            rowKey={(r) => String(r.team_id)}
+            size={(r) => r.maps}
+            defaultSort={{ key: "elo", desc: true }}
+            param="esort"
+          />
+        </section>
       )}
     </Result>
   );

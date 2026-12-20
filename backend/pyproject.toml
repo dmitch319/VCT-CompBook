@@ -14,6 +14,13 @@ dependencies = [
     "uvicorn[standard]>=0.32",
 ]
 
+[project.optional-dependencies]
+# Only for `vct-pipeline train`; the API reads what training stored
+ml = [
+    "numpy>=2.1",
+    "scikit-learn>=1.10",
+]
+
 [project.scripts]
 vct-pipeline = "vct.pipeline.cli:main"
 
@@ -46,6 +53,10 @@ mypy_path = "src"
 [[tool.mypy.overrides]]
 module = ["migrations.*"]
 ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -10,6 +10,8 @@
   vct-pipeline due                      should a scheduled check sync now? prints due= and
                                         catch_up= (for $GITHUB_OUTPUT), reason on stderr
   vct-pipeline reparse                  rebuild tables from raw_responses (no fetching)
+  vct-pipeline train [--force]          refit the comp model, if there are new maps (needs the
+                                        `ml` extra: pip install -e .[ml])
   vct-pipeline status [--json] [--incomplete N]
                                         coverage, backlog and duplicate checks
 
@@ -63,6 +65,27 @@ def _status(conn: Connection, *, as_json: bool, incomplete: int) -> int:
     return 0
 
 
+def _train(conn: Connection, *, force: bool) -> int:
+    try:
+        from vct.ml.train import train  # scikit-learn is only installed for training
+    except ModuleNotFoundError as exc:
+        print(f"{exc}. Training needs the ml extra: pip install -e .[ml]", file=sys.stderr)
+        return 2
+    model = train(conn, force=force)
+    if model is None:
+        print("comp model: no new maps to train on")
+        return 0
+    print(f"comp model: trained on {model['maps']} maps")
+    if scores := model["evaluation"]:
+        print(f"held out: {scores['maps']} maps at {scores['events']} events")
+        for m in scores["models"]:
+            line = f"  {m['model']:<9} log loss {m['log_loss']:.4f}  Brier {m['brier']:.4f}"
+            if d := m["vs_elo"]:
+                line += f"  vs Elo {d['mean']:+.4f} ({d['ci_low']:+.4f} to {d['ci_high']:+.4f})"
+            print(line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vct-pipeline", description="vlrggapi -> Postgres")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -85,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, help="fetch at most N match details")
     sub.add_parser("due", help="should a scheduled check sync now (database only)")
     sub.add_parser("reparse", help="rebuild normalized tables from raw_responses")
+    p = sub.add_parser("train", help="refit the comp model if there are new maps")
+    p.add_argument("--force", action="store_true", help="refit even with no new maps")
     p = sub.add_parser("status", help="coverage, backlog and duplicate checks")
     p.add_argument("--json", action="store_true", help="print as JSON")
     p.add_argument(
@@ -117,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "reparse":
             return _report(reparse(conn))
+        if args.command == "train":
+            return _train(conn, force=args.force)
         if args.command == "due":
             due = sync_due(conn)
             print(f"due={'true' if due.due else 'false'}")

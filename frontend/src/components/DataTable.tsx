@@ -46,7 +46,7 @@ export function DataTable<T>({
   openKey?: string | null;
   footer?: ReactNode;
   /** Draws the top rows as a chart above the table, in the same order */
-  chart?: { row: (row: T) => ChartRow; unit: string; zoom?: boolean };
+  chart?: { row: (row: T) => ChartRow; unit: string; zoom?: boolean; legend?: ReactNode };
 }) {
   const [params, setParams] = useSearchParams();
   const [showAll, setShowAll] = useState(false);
@@ -79,7 +79,7 @@ export function DataTable<T>({
             zoom={chart.zoom}
           />
           <p className="note muted">
-            Dots are the rate, bars its 95% range.
+            {chart.legend ?? "Dots are the rate, bars its 95% range."}
             {sorted.length > CHART_ROWS &&
               ` The first ${CHART_ROWS} of ${sorted.length}, in the table’s order.`}
           </p>
