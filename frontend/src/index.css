@@ -834,6 +834,19 @@ input[type="range"] {
   background: color-mix(in srgb, var(--mark) var(--heat), var(--panel));
 }
 
+/* ------------------------------------------------------------------------- players */
+
+/* Many short columns */
+.players-table .stats th,
+.players-table .stats td {
+  padding-inline: 0.4rem;
+}
+
+.agent-pool {
+  display: flex;
+  gap: 0.25rem;
+}
+
 /* ------------------------------------------------------------------------- phones */
 
 @media (max-width: 700px) {
@@ -891,5 +904,14 @@ input[type="range"] {
 
   .data-table .what .comp-agents {
     width: 9rem;
+  }
+
+  /* Leave room for the stats: the team goes under the name, and only the top agent shows */
+  .players-table .what small {
+    display: block;
+  }
+
+  .agent-pool > :not(:first-child) {
+    display: none;
   }
 }

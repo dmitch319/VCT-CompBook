@@ -267,3 +267,56 @@ class AnalysisOptions(BaseModel):
     maps: list[MapOption] = Field(description="By name")
     patches: list[PatchOption] = Field(description="Newest first")
     maps_without_patch: int = Field(description="Maps vlr.gg shows no patch for: patch=none")
+
+
+# -------------------------------------------------------------------------- /players
+
+
+class AgentMaps(BaseModel):
+    agent: str
+    maps: int
+
+
+class PlayerRow(BaseModel):
+    """A player's stats over the maps the filters select.
+
+    vlr.gg leaves some stats out of some events (several Chinese ones have no rating), so each
+    stat is averaged over the maps that have it, weighted by their rounds, and is NULL if
+    those add up to fewer than min_rounds.
+    """
+
+    player_id: int = Field(description="vlr.gg player ID: one row per player, however renamed")
+    handle: str = Field(description="Their latest handle")
+    team: str = Field(description="The team they last played for, at the events selected")
+    team_tag: str | None
+    agents: list[AgentMaps] = Field(
+        description="Every agent they played at the events selected, most maps first. "
+        "Not narrowed by `agent`."
+    )
+    rounds: int = Field(description="Sample size: rounds in the maps counted")
+    maps: int
+    rating: float | None
+    acs: int | None
+    kills: int | None
+    deaths: int | None
+    assists: int | None
+    kd: float | None = Field(description="Kills per death")
+    kast: float | None = Field(description="Percent, 0-100")
+    adr: float | None
+    hs_pct: float | None = Field(description="Percent, 0-100")
+    kpr: float | None = Field(description="Kills per round")
+    apr: float | None = Field(description="Assists per round")
+    fkpr: float | None = Field(description="First kills per round")
+    fdpr: float | None = Field(description="First deaths per round")
+
+
+class PlayerList(BaseModel):
+    min_rounds: int
+    hidden: int = Field(description="Players left out for having fewer than min_rounds rounds")
+    agents: list[AgentMaps] = Field(
+        description="Agents played at the events selected, by name, to filter by. "
+        "`maps` counts each player on each map."
+    )
+    items: list[PlayerRow] = Field(
+        description="Highest rating first; those without one last, by ACS"
+    )

@@ -23,6 +23,7 @@ from vct.api.schemas import (
     Round,
     VetoStep,
 )
+from vct.api.stats import PLAYER_STATS
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -122,9 +123,8 @@ def list_matches(
     )
 
 
-# Per-player stats over the chosen maps. One map: the stored values. Several: counts are
-# summed; rates are averaged weighted by the map's rounds, over the maps that have them.
-_PLAYERS = """
+# Per-player stats over the chosen maps. One map: the stored values.
+_PLAYERS = f"""
 WITH pm AS (
     SELECT pl.*, mp.map_order, mp.team1_rounds + mp.team2_rounds AS r
     FROM map_players pl JOIN maps mp ON mp.id = pl.map_id
@@ -137,19 +137,7 @@ SELECT
     (array_agg(handle ORDER BY map_order DESC))[1] AS handle,
     array_agg(agent ORDER BY map_order) AS agents,
     count(*) AS maps_played,
-    round(sum(rating * r) / nullif(sum(r) FILTER (WHERE rating IS NOT NULL), 0), 2)
-        AS rating,
-    round(sum(acs * r)::numeric / nullif(sum(r) FILTER (WHERE acs IS NOT NULL), 0))
-        AS acs,
-    sum(kills) AS kills,
-    sum(deaths) AS deaths,
-    sum(assists) AS assists,
-    round(sum(kast * r) / nullif(sum(r) FILTER (WHERE kast IS NOT NULL), 0), 2) AS kast,
-    round(sum(adr * r) / nullif(sum(r) FILTER (WHERE adr IS NOT NULL), 0), 1) AS adr,
-    round(sum(hs_pct * r) / nullif(sum(r) FILTER (WHERE hs_pct IS NOT NULL), 0), 2)
-        AS hs_pct,
-    sum(first_kills) AS first_kills,
-    sum(first_deaths) AS first_deaths
+    {PLAYER_STATS}
 FROM pm
 GROUP BY team_id, player_id
 ORDER BY acs DESC NULLS LAST, handle

@@ -219,6 +219,44 @@ export interface AnalysisOptions {
   maps_without_patch: number;
 }
 
+export interface AgentMaps {
+  agent: string;
+  maps: number;
+}
+
+/** A stat is null if vlr.gg lists it for fewer than min_rounds of the player's rounds. */
+export interface PlayerRow {
+  player_id: number;
+  handle: string;
+  team: string;
+  team_tag: string | null;
+  /** Every agent they played at the events selected, most maps first */
+  agents: AgentMaps[];
+  rounds: number;
+  maps: number;
+  rating: number | null;
+  acs: number | null;
+  kills: number | null;
+  deaths: number | null;
+  assists: number | null;
+  kd: number | null;
+  kast: number | null;
+  adr: number | null;
+  hs_pct: number | null;
+  kpr: number | null;
+  apr: number | null;
+  fkpr: number | null;
+  fdpr: number | null;
+}
+
+export interface PlayerList {
+  min_rounds: number;
+  hidden: number;
+  /** Agents played at the events selected, to filter by */
+  agents: AgentMaps[];
+  items: PlayerRow[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -334,5 +372,15 @@ export function useAnalysisOptions() {
     queryKey: ["analysis-options"],
     queryFn: ({ signal }) => getJson<AnalysisOptions>("/analysis/options", signal),
     staleTime: 10 * 60_000,
+  });
+}
+
+/** No events means all of them; no agent means every agent. */
+export function usePlayers(event: number[], agent: string | null, minRounds: number) {
+  return useQuery({
+    queryKey: ["players", { event, agent, minRounds }],
+    queryFn: ({ signal }) =>
+      getJson<PlayerList>(`/players${query({ event, agent, min_rounds: minRounds })}`, signal),
+    placeholderData: keepPreviousData, // keep the old rows on screen while a filter changes
   });
 }

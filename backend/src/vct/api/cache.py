@@ -1,4 +1,4 @@
-"""In-process cache for the analysis queries, keyed on their filters, cleared after a sync.
+"""In-process cache for the analysis and player queries: keyed on filters, cleared after a sync.
 
 The pipeline runs on another machine (GitHub Actions) and can't reach into this process, so
 the cache asks the database instead: each lookup reads when a pipeline run last finished
