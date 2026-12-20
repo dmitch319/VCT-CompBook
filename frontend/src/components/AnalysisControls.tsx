@@ -120,7 +120,15 @@ export function Empty({ hidden = 0, minMaps = 1 }: { hidden?: number; minMaps?: 
   );
 }
 
-export function HiddenNote({ hidden, minMaps }: { hidden: number; minMaps: number }) {
+export function HiddenNote({
+  hidden,
+  min,
+  unit = "maps",
+}: {
+  hidden: number;
+  min: number;
+  unit?: string;
+}) {
   const [params] = useSearchParams();
   if (hidden === 0) return null;
   const next = new URLSearchParams(params);
@@ -128,7 +136,7 @@ export function HiddenNote({ hidden, minMaps }: { hidden: number; minMaps: numbe
   return (
     <>
       {" "}
-      {hidden} with fewer than {minMaps} maps {hidden === 1 ? "is" : "are"} hidden.{" "}
+      {hidden} with fewer than {min} {unit} {hidden === 1 ? "is" : "are"} hidden.{" "}
       <Link to={`?${next}`}>Show all</Link>
     </>
   );

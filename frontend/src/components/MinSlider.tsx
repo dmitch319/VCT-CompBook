@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 
-const MAX = 50;
 const SETTLE_MS = 200;
 
 /** Minimum sample size. Follows the drag, and applies once it settles. */
-export function MinMapsSlider({
+export function MinSlider({
+  label,
   value,
+  max,
+  step = 1,
   onChange,
 }: {
+  label: string;
   value: number;
+  max: number;
+  step?: number;
   onChange: (value: number) => void;
 }) {
   const [dragged, setDragged] = useState<number | null>(null);
@@ -24,11 +29,12 @@ export function MinMapsSlider({
   const shown = dragged ?? value;
   return (
     <label className="filter">
-      <span>Min. maps</span>
+      <span>{label}</span>
       <input
         type="range"
-        min={1}
-        max={Math.max(MAX, value)} // a shared link may ask for more
+        min={step}
+        step={step}
+        max={Math.max(max, value)} // a shared link may ask for more
         value={shown}
         onChange={(e) => setDragged(Number(e.target.value))}
       />

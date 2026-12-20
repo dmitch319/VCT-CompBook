@@ -16,7 +16,7 @@ from psycopg_pool import ConnectionPool
 
 import vct
 from vct.api.cache import AnalysisCache
-from vct.api.routers import analysis, events, matches, meta
+from vct.api.routers import analysis, events, matches, meta, players
 from vct.config import Settings, get_settings
 
 # The data only changes when the pipeline syncs (every few hours at most), so browsers
@@ -82,6 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(events.router)
     app.include_router(matches.router)
     app.include_router(meta.router)
+    app.include_router(players.router)
 
     @app.get("/health", include_in_schema=False)
     def health() -> dict[str, Any]:

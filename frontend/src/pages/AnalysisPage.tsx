@@ -31,7 +31,7 @@ import {
   Result,
 } from "../components/AnalysisControls";
 import { type Column, DataTable } from "../components/DataTable";
-import { MinMapsSlider } from "../components/MinMapsSlider";
+import { MinSlider } from "../components/MinSlider";
 import { RateCell } from "../components/RateCells";
 import { noMirrorsColumn, sideColumns, winColumns } from "../components/rateColumns";
 import { EventPicker } from "../components/EventPicker";
@@ -120,8 +120,10 @@ export default function AnalysisPage() {
           onChange={(v) => setFilter("patch", v)}
         />
         {view !== "sides" && (
-          <MinMapsSlider
+          <MinSlider
+            label="Min. maps"
             value={minMaps}
+            max={50}
             onChange={(n) => setFilter("min", n === DEFAULT_MIN_MAPS ? "" : String(n))}
           />
         )}
@@ -217,7 +219,7 @@ function Comps({ filters, minMaps }: ViewProps) {
             <>
               <p className="note muted">
                 Open a comp to see the teams that played it.
-                <HiddenNote hidden={data.hidden} minMaps={data.min_maps} />
+                <HiddenNote hidden={data.hidden} min={data.min_maps} />
               </p>
               <DataTable
                 label="Comps"
@@ -366,7 +368,7 @@ function Archetypes({ filters, minMaps }: ViewProps) {
                   <p className="note muted">
                     When both teams run the same setup, one wins and one loses. That pulls common
                     setups towards 50%, so “No mirrors” leaves those maps out.
-                    <HiddenNote hidden={inRole.length - counts.length} minMaps={minMaps} />
+                    <HiddenNote hidden={inRole.length - counts.length} min={minMaps} />
                   </p>
                   <DataTable
                     label="Role counts"
@@ -397,7 +399,7 @@ function Archetypes({ filters, minMaps }: ViewProps) {
                 <>
                   <p className="note muted">
                     D duelists, I initiators, C controllers, S sentinels.
-                    <HiddenNote hidden={data.archetypes.length - exact.length} minMaps={minMaps} />
+                    <HiddenNote hidden={data.archetypes.length - exact.length} min={minMaps} />
                   </p>
                   <DataTable
                     label="Archetypes"
@@ -520,7 +522,7 @@ function Agents({ filters, minMaps }: ViewProps) {
               <p className="note muted">
                 Under each rate is its 95% range; n is the sample, one per team per map played.
                 Maps from before an agent’s release still count in its overall pick rate.
-                <HiddenNote hidden={data.items.length - rows.length} minMaps={minMaps} />
+                <HiddenNote hidden={data.items.length - rows.length} min={minMaps} />
               </p>
               <DataTable
                 label="Pick rates"

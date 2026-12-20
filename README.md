@@ -34,14 +34,16 @@ which comps and archetypes win on each map, with a sample size next to every win
   - *Archetypes*: single vs double controller, duelist and so on, and exact role splits.
   - *Agents*: pick rates by map or patch, and win rates.
   - *Attack vs defense*: which side wins the rounds on each map.
+- **Players**: who plays each agent best. Every player with their top agents and average
+  stats, filtered by event, agent or both, and sorted by any stat. A minimum-rounds slider
+  keeps one good map from topping the list, and a player who changed handle is one row.
 - **Shareable views**: every filter lives in the URL (`/?event=2766&page=2`,
   `/analysis?map=Haven&sort=win`), so any view can be bookmarked or sent.
 - **Fresh data**: a scheduled pipeline adds new completed matches automatically, and the
   header says when the data was last updated.
 - Works on phones.
 
-Player rankings are next; see
-[the design document](docs/Design%20Document.docx).
+See [the design document](docs/Design%20Document.docx) for the plan.
 
 ## Architecture
 
@@ -87,15 +89,21 @@ Because every vlrggapi response is stored as received, all tables can be rebuilt
 | `GET /analysis/agents?map=&event=&patch=&breakdown=map` | Agent pick and win rates, split by `map` or `patch` |
 | `GET /analysis/sides?map=&event=&patch=` | Attack vs defense rounds won on each map |
 | `GET /analysis/options` | Maps and patches, for the filters |
+| `GET /players?event=&agent=&min_rounds=` | Each player's stats and top agents (`min_rounds` defaults to 100) |
 | `GET /events` | Events that have matches, for the event filter |
 | `GET /meta/last-sync` | When the last successful sync finished |
 
-The analysis endpoints take several events by repeating `event=`. They count one result
-per team per map. When both teams run the same comp (a mirror) that adds a win and a loss,
-so each record also has `vs_others`, which leaves mirrors out. `patch=none` selects the maps
-vlr.gg lists no patch for.
+The analysis and players endpoints take several events by repeating `event=`.
 
-Their answers are cached in memory per set of filters, and cleared when a pipeline run
+The analysis ones count one result per team per map. When both teams run the same comp (a
+mirror) that adds a win and a loss, so each record also has `vs_others`, which leaves
+mirrors out. `patch=none` selects the maps vlr.gg lists no patch for.
+
+`/players` has one row per vlr.gg player ID, under their latest handle. vlr.gg leaves some
+stats out of some events (several Chinese ones have no rating), so `min_rounds` also applies to
+each stat: it is null when fewer of the player's rounds than that have it.
+
+The answers of both are cached in memory per set of filters, and cleared when a pipeline run
 finishes (the API checks `sync_runs` on each request). `vct-pipeline seed` and `track` don't
 record a run, so changes made by those alone show after the next run, or within an hour.
 

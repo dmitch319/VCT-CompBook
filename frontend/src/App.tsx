@@ -6,8 +6,9 @@ import { Loading } from "./components/Status";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
 
-// Loaded when opened: it brings the chart library, which the match pages don't need
+// Loaded when opened: they bring the chart library, which the match pages don't need
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage"));
+const PlayersPage = lazy(() => import("./pages/PlayersPage"));
 
 export default function App() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
             Matches
           </NavLink>
           <NavLink to="/analysis">Analysis</NavLink>
+          <NavLink to="/players">Players</NavLink>
         </nav>
         <LastSyncLabel />
       </header>
@@ -34,6 +36,14 @@ export default function App() {
             element={
               <Suspense fallback={<Loading />}>
                 <AnalysisPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/players"
+            element={
+              <Suspense fallback={<Loading />}>
+                <PlayersPage />
               </Suspense>
             }
           />
