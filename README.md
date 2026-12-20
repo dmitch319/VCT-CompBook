@@ -31,6 +31,8 @@ which comps and archetypes win on each map, with a sample size next to every win
   sorted best or worst first. Every rate shows its sample size and 95% range (Wilson
   interval), charted with error bars, and a slider sets the minimum sample.
   - *Comps*: win rate of each comp on each map. Open one to see each team's record with it.
+  - *Comp value*: what each comp adds once team strength is taken out, next to its raw win
+    rate, with how well the model predicts and an Elo ranking of the teams.
   - *Archetypes*: single vs double controller, duelist and so on, and exact role splits.
   - *Agents*: pick rates by map or patch, and win rates.
   - *Attack vs defense*: which side wins the rounds on each map.
@@ -56,7 +58,7 @@ flowchart LR
     vlr["vlr.gg"] --> vlrggapi["vlrggapi<br/>(self-hosted, Docker)"]
 
     subgraph actions["GitHub Actions, on a schedule"]
-        pipeline["vct-pipeline<br/>discover · sync · validate"]
+        pipeline["vct-pipeline<br/>discover · sync · validate · train"]
     end
 
     vlrggapi --> pipeline
@@ -69,7 +71,7 @@ flowchart LR
 | Part | Where | What it does |
 | --- | --- | --- |
 | [vlrggapi](https://github.com/axsddlr/vlrggapi) | Docker, inside the pipeline job | Turns vlr.gg's event and match pages into JSON |
-| Pipeline (`backend/src/vct/pipeline`) | GitHub Actions ([pipeline.yml](.github/workflows/pipeline.yml)) | Finds tracked events, fetches new completed matches, stores every response as received, parses them into tables, checks each map |
+| Pipeline (`backend/src/vct/pipeline`) | GitHub Actions ([pipeline.yml](.github/workflows/pipeline.yml)) | Finds tracked events, fetches new completed matches, stores every response as received, parses them into tables, checks each map, retrains the comp model |
 | Database | Hosted PostgreSQL | Raw layer (every response), normalized layer (events, matches, maps, players, rounds, vetoes) and analysis views |
 | API (`backend/src/vct/api`) | Render ([render.yaml](render.yaml)) | Read-only FastAPI, one router per page |
 | Frontend (`frontend/`) | Vercel ([vercel.json](frontend/vercel.json)) | React + TypeScript + TanStack Query, filters in the URL |
@@ -88,6 +90,8 @@ Because every vlrggapi response is stored as received, all tables can be rebuilt
 | `GET /analysis/teams?comp=&map=&event=&patch=` | Each team's record on a comp; or give `archetype=`, or `role=` with `count=` |
 | `GET /analysis/agents?map=&event=&patch=&breakdown=map` | Agent pick and win rates, split by `map` or `patch` |
 | `GET /analysis/sides?map=&event=&patch=` | Attack vs defense rounds won on each map |
+| `GET /analysis/adjusted?map=&min_maps=` | What each comp adds on each map, adjusted for team strength, and the model's scores on held-out events |
+| `GET /analysis/strength` | Teams ranked by Elo rating |
 | `GET /analysis/options` | Maps and patches, for the filters |
 | `GET /players?event=&agent=&min_rounds=` | Each player's stats and top agents (`min_rounds` defaults to 100) |
 | `GET /events` | Events that have matches, for the event filter |
@@ -108,6 +112,29 @@ finishes (the API checks `sync_runs` on each request). `vct-pipeline seed` and `
 record a run, so changes made by those alone show after the next run, or within an hour.
 
 Interactive docs are at `/docs` on any running API.
+
+### Comp value model
+
+Raw win rates flatter whatever comps strong teams play. `vct-pipeline train` (code in
+`backend/src/vct/ml`) rates every team with Elo, then fits a ridge logistic regression that
+predicts each map's winner from both teams' Elo, agents and role counts, overall and on that
+map. A comp's value is its predicted win rate between equally rated teams.
+
+**Finding: comps add little beyond team strength.** Every event since January 2026 was
+predicted from only the maps played before it (17 events, 1,655 maps, as of December 19, 2026):
+
+| Prediction from | Log loss | Brier | Log loss vs Elo (95% range) |
+| --- | --- | --- | --- |
+| Always 50% | 0.6932 | 0.2500 | +0.0123 (+0.0037 to +0.0211) |
+| Elo alone | 0.6809 | 0.2439 | |
+| Elo and comps | 0.6799 | 0.2435 | −0.0010 (−0.0027 to +0.0008) |
+| Elo and comps, gradient boosting | 0.6819 | 0.2444 | +0.0010 (−0.0014 to +0.0036) |
+
+Lower is better. The comp model is slightly ahead of Elo, but the range includes zero, so it
+isn't proven. Settings were tuned on 2024-25 events only; retuning on the held-out events
+would make these scores meaningless. A patch only enters as a number, in the boosting model:
+agent values per season didn't help on the tuning events. The site shows the current scores,
+and words its finding from them after each retrain.
 
 ## Running it locally
 
@@ -133,6 +160,9 @@ vct-pipeline seed             # agent roles, player overrides, match exclusions
 vct-pipeline discover         # find VCT events, track the tier-1 ones
 vct-pipeline sync --limit 20  # fetch 20 completed matches (drop --limit for all)
 vct-pipeline status           # coverage and health checks
+
+pip install -e ".[ml]"        # scikit-learn, only needed for the next command
+vct-pipeline train            # the Comp value view; does nothing if there are no new maps
 ```
 
 **3. API**
@@ -154,7 +184,7 @@ npm run dev                   # http://localhost:5173, proxies /api to :8000
 Both run in CI ([ci.yml](.github/workflows/ci.yml)) on every pull request.
 
 ```sh
-# backend/: lint, format, types, tests. The tests drop and recreate the schema of
+# backend/ (needs the ml extra): lint, format, types, tests. The tests drop and recreate the schema of
 # TEST_DATABASE_URL, so point it at a throwaway database.
 docker compose exec db createdb -U vct vct_test
 ruff check src tests migrations && ruff format --check src tests migrations && mypy src
@@ -198,11 +228,16 @@ Render deploys each push to `main` once its CI checks pass.
 
 **3.** Put both URLs at the top of this README.
 
+The pipeline workflow runs the migrations, so when a change adds one, run the workflow
+(Actions → pipeline → nightly) once it is on `main`. For the comp model, that run also trains
+the first one.
+
 ## Repository layout
 
 ```
 backend/
   src/vct/pipeline/   vlrggapi -> Postgres: discover, sync, parse, validate, reparse
+  src/vct/ml/         Elo, the comp value model and its evaluation
   src/vct/api/        FastAPI app, one router per page
   migrations/         Alembic migrations (raw SQL)
   tests/              pytest; saved real responses in tests/data

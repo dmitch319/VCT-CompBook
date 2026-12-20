@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type {
+  AdjustedCompList,
   AgentList,
   AnalysisOptions,
   ArchetypeList,
@@ -244,6 +245,76 @@ describe("comps", () => {
 
     fireEvent.click(row);
     expect(currentUrl()).toBe("/analysis");
+  });
+});
+
+describe("comp value", () => {
+  const data: AdjustedCompList = {
+    trained_at: "2026-12-19T14:00:00Z",
+    team_maps: 60,
+    min_maps: 10,
+    hidden: 7,
+    items: [
+      { map_name: "Ascent", agents: GOOD.split(","), archetype: "1D-2I-1C-1S", teams: 3, maps: rate(9, 12), expected: 66.1, adjusted: 52.3, adjusted_low: 47.6, adjusted_high: 57 },
+      { map_name: "Lotus", agents: BAD.split(","), archetype: "1D-1I-2C-1S", teams: 3, maps: rate(8, 10), expected: 70.2, adjusted: 47.5, adjusted_low: 42, adjusted_high: 53.1 },
+    ],
+    evaluation: {
+      events: 17,
+      maps: 1655,
+      since: "2026-01-15",
+      verdict: "unproven",
+      models: [
+        { model: "elo", log_loss: 0.6809, brier: 0.2439, vs_elo: null },
+        { model: "comps", log_loss: 0.6799, brier: 0.2435, vs_elo: { mean: -0.001, ci_low: -0.0027, ci_high: 0.0008 } },
+      ],
+      calibration: [{ predicted: 55, actual: rate(110, 200) }],
+    },
+  };
+  const strength = {
+    items: [
+      { team_id: 1, name: "Strong", tag: null, elo: 1700, maps: 90, last_played_at: "2026-10-18T06:00:00Z" },
+    ],
+  };
+  const routes = { ...base, "/analysis/strength": strength };
+
+  it("ranks by the adjusted rate, next to the raw one, and says if comps beat Elo", async () => {
+    mockApi({ ...routes, "/analysis/adjusted?min_maps=10": data });
+    renderApp("/analysis?view=adjusted&event=2001&patch=12.04");
+
+    const table = await screen.findByRole("table", { name: "Comp value" });
+    expect(names(table)[0]).toContain("FadeJett"); // though the other won more
+    const best = within(table).getAllByRole("row")[1]!;
+    for (const text of ["52.3%", "48–57%", "75.0%", "66.1%"]) {
+      expect(within(best).getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("figure", { name: "Comp value chart" })).toBeInTheDocument();
+
+    expect(
+      screen.getByRole("heading", { name: "Comps add little beyond team strength" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1,655 maps from 17 events/)).toBeInTheDocument();
+    const models = screen.getByRole("table", { name: "Model scores" });
+    expect(within(models).getByText("−0.0027 to +0.0008")).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Calibration chart" })).toBeInTheDocument();
+    expect(names(await screen.findByRole("table", { name: "Team strength" }))).toEqual(["Strong"]);
+
+    // The model covers every event and patch, so those filters aren't offered
+    expect(screen.queryByLabelText("Patch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Event:/ })).not.toBeInTheDocument();
+  });
+
+  it("only claims comps matter when the scores say so", async () => {
+    const better = { ...data, evaluation: { ...data.evaluation!, verdict: "better" as const } };
+    mockApi({ ...routes, "/analysis/adjusted?map=Ascent&min_maps=10": better });
+    renderApp("/analysis?view=adjusted&map=Ascent");
+    expect(await screen.findByRole("heading", { name: /Comps matter/ })).toBeInTheDocument();
+  });
+
+  it("says so when no model has been trained", async () => {
+    const untrained = { ...data, trained_at: null, items: [], evaluation: null };
+    mockApi({ ...routes, "/analysis/adjusted?min_maps=10": untrained });
+    renderApp("/analysis?view=adjusted");
+    expect(await screen.findByText(/hasn’t been trained yet/)).toBeInTheDocument();
   });
 });
 

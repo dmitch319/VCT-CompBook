@@ -803,6 +803,34 @@ select {
   padding: 0 1rem;
 }
 
+/* The chart's marks, for its legend */
+.key-dot,
+.key-ring {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.key-dot {
+  background: var(--mark);
+}
+
+.key-ring {
+  margin-left: 0.5rem;
+  border: 2px solid var(--muted);
+}
+
+.calibration {
+  max-width: 34rem;
+  margin: 1rem 0 0;
+  padding: 0 1rem;
+}
+
+.calibration summary {
+  cursor: pointer;
+}
+
 .chart-tip {
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;

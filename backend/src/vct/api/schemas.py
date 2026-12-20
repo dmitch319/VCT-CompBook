@@ -269,6 +269,89 @@ class AnalysisOptions(BaseModel):
     maps_without_patch: int = Field(description="Maps vlr.gg shows no patch for: patch=none")
 
 
+class AdjustedCompRow(BaseModel):
+    """What a comp adds on a map once team strength is taken out, next to its raw record."""
+
+    map_name: str
+    agents: list[str] = Field(description="Sorted alphabetically")
+    archetype: str = Field(description="Role counts, e.g. 1D-2I-1C-1S")
+    teams: int = Field(description="Teams that played it")
+    maps: Rate = Field(description="Maps won, over every team-map: the raw win rate")
+    expected: float = Field(
+        description="Percent of those maps Elo alone expected its teams to win: the part of "
+        "the raw rate that is team strength"
+    )
+    adjusted: float = Field(
+        description="Predicted win percent between equally rated teams, against the map's "
+        "average comp. Over 50 means the comp itself helps."
+    )
+    adjusted_low: float = Field(description="Low end of its 95% range")
+    adjusted_high: float = Field(description="High end of its 95% range")
+
+
+class ScoreDifference(BaseModel):
+    """Log loss minus Elo's, per map. Negative is better than Elo."""
+
+    mean: float
+    ci_low: float = Field(description="95% bootstrap range, resampling whole matches")
+    ci_high: float
+
+
+class ModelScore(BaseModel):
+    model: Literal["coin", "elo", "comps", "boosting"] = Field(
+        description="Always 50%; team Elo alone; Elo and comps in a logistic regression (the "
+        "model behind `items`); the same inputs in gradient boosting"
+    )
+    log_loss: float = Field(description="Lower is better; always saying 50% scores 0.693")
+    brier: float = Field(description="Lower is better; always saying 50% scores 0.25")
+    vs_elo: ScoreDifference | None
+
+
+class CalibrationBin(BaseModel):
+    """A group of maps with similar predictions, from the favourite's side."""
+
+    predicted: float = Field(description="Average predicted win percent")
+    actual: Rate = Field(description="How often those favourites won")
+
+
+class ModelEvaluation(BaseModel):
+    """Scores on events the models hadn't seen: each is predicted from earlier maps only."""
+
+    events: int
+    maps: int
+    since: date = Field(description="The first held-out map")
+    verdict: Literal["better", "unproven", "worse"] = Field(
+        description="Whether knowing comps beat Elo alone; unproven if the 95% range of the "
+        "difference includes zero"
+    )
+    models: list[ModelScore]
+    calibration: list[CalibrationBin] = Field(description="Of the `comps` model")
+
+
+class AdjustedCompList(BaseModel):
+    trained_at: datetime | None = Field(description="NULL if no model has been trained")
+    team_maps: int = Field(description="Sample size: one per team per map played")
+    min_maps: int
+    hidden: int = Field(description="Comps left out for having fewer than min_maps maps")
+    items: list[AdjustedCompRow] = Field(description="Highest adjusted win rate first")
+    evaluation: ModelEvaluation | None = Field(description="NULL without held-out events yet")
+
+
+class TeamRating(BaseModel):
+    team_id: int
+    name: str
+    tag: str | None
+    elo: int = Field(description="1500 is average; 100 more wins about 64% of maps")
+    maps: int
+    last_played_at: datetime
+
+
+class TeamRatingList(BaseModel):
+    items: list[TeamRating] = Field(
+        description="Strongest first: teams that played in the year before the newest map"
+    )
+
+
 # -------------------------------------------------------------------------- /players
 
 

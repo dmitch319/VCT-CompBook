@@ -15,6 +15,22 @@ vi.mock("recharts", async (original) => {
   };
 });
 
+it("draws the raw rate as a ring on the same row as the adjusted one", () => {
+  const { container } = render(
+    <RateChart
+      label="Value chart"
+      unit="maps"
+      zoom
+      rows={[{ key: "a", name: "Good", rate: { wins: 9, total: 12, pct: 52, ci_low: 47, ci_high: 57 }, raw: 75 }]}
+    />,
+  );
+  expect(screen.getAllByText("Good")).toHaveLength(1);
+  expect(screen.getByText("52.0% vs 75.0% raw, 12 maps")).toBeInTheDocument();
+  const ring = container.querySelector(".raw-mark circle")!;
+  // Zoomed to 25-75%, so the raw rate sits at the right edge
+  expect(Number(ring.getAttribute("cx"))).toBeCloseTo(780, 0);
+});
+
 it("draws each rate's 95% interval as an error bar, with the sample beside it", () => {
   const { container } = render(
     <RateChart

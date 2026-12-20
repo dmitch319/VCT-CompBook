@@ -22,6 +22,8 @@ export interface ChartRow {
   /** Goes before the rate and sample on the second line, e.g. the map */
   context?: string;
   rate: Rate;
+  /** The rate before an adjustment, drawn as a ring. `rate.pct` is then the adjusted one. */
+  raw?: number | null;
 }
 
 const ROW_HEIGHT = 36;
@@ -45,7 +47,11 @@ function axis(rows: ChartRow[], zoom: boolean): { domain: [number, number]; tick
   let reach = 50;
   if (zoom) {
     const furthest = Math.max(
-      ...rows.flatMap((r) => [50 - (r.rate.ci_low ?? 50), (r.rate.ci_high ?? 50) - 50]),
+      ...rows.flatMap((r) => [
+        50 - (r.rate.ci_low ?? 50),
+        (r.rate.ci_high ?? 50) - 50,
+        Math.abs((r.raw ?? 50) - 50),
+      ]),
     );
     reach = Math.min(50, Math.max(10, Math.ceil(furthest / 5) * 5));
   }
@@ -78,11 +84,12 @@ export function RateChart({
   if (data.length === 0) return null;
   const byKey = new Map(data.map((r) => [r.key, r]));
   const { domain, ticks } = axis(data, zoom);
+  const raw = data.flatMap((r) => (r.raw == null ? [] : [{ ...r, pct: r.raw }]));
 
   return (
     <figure className="rate-chart" aria-label={label}>
       <ResponsiveContainer width="100%" height={data.length * ROW_HEIGHT + AXIS_HEIGHT}>
-        <ScatterChart data={data} margin={{ top: 0, right: 20, bottom: 0, left: 0 }}>
+        <ScatterChart margin={{ top: 0, right: 20, bottom: 0, left: 0 }}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
           <XAxis
             type="number"
@@ -97,6 +104,7 @@ export function RateChart({
           <YAxis
             type="category"
             dataKey="key"
+            allowDuplicatedCategory={false} // a row's ring and dot share its line
             reversed
             interval={0}
             width={narrow ? 165 : 290}
@@ -105,7 +113,12 @@ export function RateChart({
             tick={({ x, y, payload }) => {
               const row = byKey.get(String(payload.value));
               if (!row) return <g />;
-              const sample = `${stat(row.pct, 1, "%")} of ${row.rate.total} ${unit}`;
+              const pct = stat(row.pct, 1, "%");
+              let sample = `${pct} of ${row.rate.total} ${unit}`;
+              if (row.raw != null) {
+                sample = `${pct} vs ${stat(row.raw, 1, "%")} raw`;
+                if (!narrow) sample += `, ${row.rate.total} ${unit}`;
+              }
               return (
                 <text x={x} y={y} textAnchor="end" fontSize={narrow ? 11 : 12}>
                   <tspan x={x} dy="-0.2em" fill="var(--text)">
@@ -130,6 +143,7 @@ export function RateChart({
                   <b>{stat(row.rate.pct, 1, "%")}</b> ({rangeText(row.rate)})
                   <div className="muted">
                     {row.rate.wins} of {row.rate.total} {unit} won
+                    {row.raw != null && ` (${stat(row.raw, 1, "%")} raw)`}
                   </div>
                   <div className="muted">
                     {row.name}
@@ -139,7 +153,20 @@ export function RateChart({
               );
             }}
           />
+          {raw.length > 0 && (
+            <Scatter
+              data={raw}
+              isAnimationActive={false}
+              shape={({ cx, cy }: { cx?: number; cy?: number }) => (
+                <g className="raw-mark">
+                  <circle cx={cx} cy={cy} r={14} fill="transparent" />
+                  <circle cx={cx} cy={cy} r={4.5} fill="none" stroke="var(--muted)" strokeWidth={2} />
+                </g>
+              )}
+            />
+          )}
           <Scatter
+            data={data}
             isAnimationActive={false}
             fill="var(--mark)"
             shape={({ cx, cy }: { cx?: number; cy?: number }) => (

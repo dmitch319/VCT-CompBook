@@ -213,6 +213,62 @@ export interface SideList {
   items: SideRow[];
 }
 
+/** A comp on a map with team strength taken out, next to its raw record. Percents, 0-100. */
+export interface AdjustedCompRow {
+  map_name: string;
+  agents: string[];
+  archetype: string;
+  teams: number;
+  maps: Rate;
+  /** What Elo alone expected its teams to win */
+  expected: number;
+  /** Between equally rated teams, against the map's average comp */
+  adjusted: number;
+  adjusted_low: number;
+  adjusted_high: number;
+}
+
+export interface ModelScore {
+  model: "coin" | "elo" | "comps" | "boosting";
+  log_loss: number;
+  brier: number;
+  /** Log loss minus Elo's: negative is better */
+  vs_elo: { mean: number; ci_low: number; ci_high: number } | null;
+}
+
+export interface CalibrationBin {
+  predicted: number;
+  actual: Rate;
+}
+
+export interface ModelEvaluation {
+  events: number;
+  maps: number;
+  since: string;
+  /** Whether knowing comps beat Elo alone on events the model hadn't seen */
+  verdict: "better" | "unproven" | "worse";
+  models: ModelScore[];
+  calibration: CalibrationBin[];
+}
+
+export interface AdjustedCompList {
+  trained_at: string | null;
+  team_maps: number;
+  min_maps: number;
+  hidden: number;
+  items: AdjustedCompRow[];
+  evaluation: ModelEvaluation | null;
+}
+
+export interface TeamRating {
+  team_id: number;
+  name: string;
+  tag: string | null;
+  elo: number;
+  maps: number;
+  last_played_at: string;
+}
+
 export interface AnalysisOptions {
   maps: { name: string; maps: number }[];
   patches: { patch: string; maps: number }[];
@@ -366,6 +422,11 @@ export const useAgents = (filters: AnalysisFilters, breakdown: "map" | "patch") 
   useAnalysis<AgentList>("agents", { ...filters, breakdown });
 
 export const useSides = (filters: AnalysisFilters) => useAnalysis<SideList>("sides", { ...filters });
+
+export const useAdjustedComps = (map: string | null, minMaps: number) =>
+  useAnalysis<AdjustedCompList>("adjusted", { map, min_maps: minMaps });
+
+export const useStrength = () => useAnalysis<{ items: TeamRating[] }>("strength", {});
 
 export function useAnalysisOptions() {
   return useQuery({

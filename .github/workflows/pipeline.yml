@@ -10,6 +10,8 @@
 #             `sync --incremental`. If the nightly is overdue, the nightly work instead.
 #             Otherwise the run stops before starting vlrggapi.
 #
+# After either, `vct-pipeline train` refits the comp model if new maps were stored.
+#
 # GitHub's schedules are best-effort: runs can start hours late or be dropped, most of
 # all at the top of the hour. Hence the odd minutes, and the check's catch-up.
 #
@@ -58,7 +60,7 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
 
       - name: Install the pipeline
-        run: pip install ./backend
+        run: pip install "./backend[ml]"
 
       - name: Check settings
         run: |
@@ -109,6 +111,12 @@ jobs:
             discover) vct-pipeline -v discover ;;
             *) echo "::error::unknown mode $MODE"; exit 1 ;;
           esac
+
+      # Does nothing if the sync stored no new maps. After a sync that failed on some
+      # matches it still runs, on the ones that were stored.
+      - name: Retrain the comp model
+        if: ${{ !cancelled() && steps.decide.outputs.due == 'true' }}
+        run: vct-pipeline train
 
       - name: Status
         if: always() && steps.decide.outputs.due == 'true'
